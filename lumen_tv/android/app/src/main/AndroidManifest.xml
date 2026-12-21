@@ -1,0 +1,47 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Favourite channels on the Android TV home screen (TvProvider preview channel). -->
+    <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+
+    <!-- Needed so the Play Store offers the app on Android TV. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+
+    <!-- usesCleartextTraffic: lets the app reach the Lumen server by its plain http:// LAN address too -->
+    <application
+        android:label="Lumen TV"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/tv_banner"
+        android:usesCleartextTraffic="true">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Read-only home-screen backdrops (the home screen has no internet access). -->
+        <provider
+            android:name=".TvArtProvider"
+            android:authorities="com.lumentv.lumen_tv.tvart"
+            android:exported="true"
+            android:grantUriPermissions="false" />
+        <meta-data android:name="flutterEmbedding" android:value="2" />
+        <!-- Use the Skia renderer: Impeller's Vulkan backend garbles text and borders on the Nvidia Shield (Tegra). -->
+        <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />
+    </application>
+</manifest>

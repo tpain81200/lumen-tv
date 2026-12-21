@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumen TV diagnostics</title>
+<link rel="icon" type="image/svg+xml" href="tv-logo.svg">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0D1117; color: #E6EDF3; font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; display: flex; align-items: center; gap: 10px; margin: 0 0 4px; }
+  h1 img { width: 32px; height: 32px; }
+  p.lead { color: #8B949E; margin: 0 0 20px; }
+  table { width: 100%; border-collapse: collapse; background: #161B22; border-radius: 12px; overflow: hidden; }
+  td { padding: 10px 14px; border-top: 1px solid #21262D; vertical-align: top; }
+  tr:first-child td { border-top: 0; }
+  td:first-child { color: #8B949E; width: 38%; }
+  .good { color: #3FB950; } .bad { color: #F85149; } .warn { color: #D29922; }
+  code { font-family: ui-monospace, monospace; font-size: 13px; word-break: break-word; }
+  button { margin-top: 16px; background: #2EC4B6; color: #0D1117; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1><img src="tv-logo.svg" alt="">Lumen TV diagnostics</h1>
+  <p class="lead">What this browser gives the app for drawing. Compare LibreWolf with Chrome.</p>
+  <table id="t"></table>
+  <button id="copy">Copy results</button>
+</main>
+<script>
+(async () => {
+  const rows = [];
+  const add = (k, v, cls = '') => rows.push([k, v, cls]);
+
+  // Graphics: which renderer WebGL actually uses (software = slow). If the
+  // browser refuses, its own reason arrives in a webglcontextcreationerror event.
+  const probe = (kind) => {
+    const canvas = document.createElement('canvas');
+    let reason = '';
+    canvas.addEventListener('webglcontextcreationerror', e => { reason = e.statusMessage || reason; });
+    let gl = null;
+    try { gl = canvas.getContext(kind, { failIfMajorPerformanceCaveat: false }); } catch (e) { reason = e.message; }
+    if (!gl) return { ok: false, text: 'not available' + (reason ? ' \u2014 browser says: ' + reason : ' (no reason given)') };
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const r = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    const soft = /llvmpipe|swiftshader|software|basic render|softpipe|mesa offscreen/i.test(r);
+    return { ok: !soft, text: r + (soft ? '  (software rendering: the CPU is doing the GPU\u2019s job)' : '') };
+  };
+  const g2 = probe('webgl2'), g1 = probe('webgl');
+  add('Graphics (WebGL 2)', g2.text, g2.ok ? 'good' : 'bad');
+  add('Graphics (WebGL 1)', g1.text, g1.ok ? 'good' : 'bad');
+
+  // Background drawing thread for the WebAssembly renderer needs isolation.
+  add('Cross-origin isolated', self.crossOriginIsolated ? 'yes (renderer can use a drawing thread)' : 'no (renderer runs single-threaded)', self.crossOriginIsolated ? 'good' : 'warn');
+  add('SharedArrayBuffer', typeof SharedArrayBuffer === 'function' ? 'available' : 'blocked', typeof SharedArrayBuffer === 'function' ? 'good' : 'warn');
+
+  // WebAssembly GC (needed for the fast build; otherwise the JavaScript build is used).
+  let wasmGc = false;
+  try {
+    wasmGc = WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,95,1,120,0]));
+  } catch (_) {}
+  add('WebAssembly GC', wasmGc ? 'supported (fast build)' : 'not supported (falls back to the JavaScript build)', wasmGc ? 'good' : 'warn');
+
+  add('Screen', `${screen.width}×${screen.height} at ${devicePixelRatio}× pixel density`);
+  add('CPU threads', String(navigator.hardwareConcurrency || '?'));
+  add('Browser', navigator.userAgent);
+
+  const t = document.getElementById('t');
+  const render = () => {
+    t.replaceChildren();
+    for (const [k, v, cls] of rows) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = k;
+      const td = tr.insertCell(); td.className = cls;
+      const c = document.createElement('code'); c.textContent = v; td.appendChild(c);
+    }
+  };
+  add('Frame rate (idle page)', 'measuring for 3 seconds…');
+  render();
+
+  // Frame rate for 3 seconds.
+  const fps = await new Promise(res => {
+    let n = 0; const t0 = performance.now(); let worst = 0, last = t0;
+    const f = t => { n++; worst = Math.max(worst, t - last); last = t;
+      if (t - t0 < 3000) requestAnimationFrame(f); else res({ fps: n / ((t - t0) / 1000), worst }); };
+    requestAnimationFrame(f);
+  });
+  rows[rows.length - 1] = ['Frame rate (idle page)',
+      `${fps.fps.toFixed(0)} fps, slowest frame ${fps.worst.toFixed(0)} ms`, fps.fps > 50 ? 'good' : 'warn'];
+  render();
+  document.getElementById('copy').onclick = () =>
+    navigator.clipboard.writeText(rows.map(([k, v]) => `${k}: ${v}`).join('\n'));
+})();
+</script>
+</body>
+</html>

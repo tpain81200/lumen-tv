@@ -1,0 +1,31 @@
+# Built apps and build output
+*.apk
+*.aab
+build/
+.dart_tool/
+.gradle/
+.kotlin/
+.cxx/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Machine-specific and secret files: never commit
+local.properties
+key.properties
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+services.json
+
+# Server data when running from this folder
+deploy/context/
+deploy/data/
+deploy/cache/
+
+# Editors
+.idea/
+*.iml
+.DS_Store
+deploy/docker-compose.yml

@@ -1,0 +1,19 @@
+name: lumen_server
+description: Lumen TV web server - serves the web app, the channel guide and HLS streams.
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  crypto: ^3.0.3
+  http: ^1.2.2
+  lumen_core:
+    path: ../lumen_core
+  shelf: ^1.4.1
+  shelf_static: ^1.1.2
+
+dev_dependencies:
+  lints: ^4.0.0
+  test: ^1.25.0

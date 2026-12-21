@@ -1,0 +1,30 @@
+# Lumen TV server. Copy next to the build context made by deploy/assemble.sh
+# (see README.md), then: docker compose up -d --build
+services:
+  lumen-tv:
+    build: ./context
+    image: lumen-tv:local
+    container_name: lumen-tv
+    env_file: .env
+    environment:
+      - TZ=America/New_York        # your time zone, for the guide
+      - LUMEN_DATA_DIR=/data
+    ports:
+      - "8097:8097"                # the website and the apps connect here
+    volumes:
+      - ./data:/data               # logins of added services, shared favourites
+      - ./cache:/cache             # logos and guide cache (safe to delete)
+    tmpfs:
+      - /tmp/lumen-hls:size=1g,mode=1777
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    restart: unless-stopped
+
+    # To send all provider traffic through a VPN container instead (for
+    # example gluetun), remove "ports:" above, publish 8097 on the VPN
+    # container, and use:
+    #   network_mode: "service:gluetun"
