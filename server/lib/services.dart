@@ -10,6 +10,7 @@ import 'catalog.dart';
 import 'config.dart';
 import 'prefs.dart';
 import 'streams.dart';
+import 'tmdb.dart';
 import 'vod.dart';
 
 /// The IPTV services set up on this server, and which one everyone is watching.
@@ -32,13 +33,17 @@ class Services {
   final Map<String, VodCatalog> _vod = {};
   final Map<String, ProgressStore> _progress = {};
 
+  /// Popularity from TMDB, shared by every service (null: no key set).
+  final Tmdb? tmdb;
+
   /// Posters and pictures for movies and series (all services).
   late final ImageStore images = ImageStore('$cacheDir/vodimg');
   late String activeId;
 
   Services(List<SourceConfig> configs,
-      {required this.cacheDir, required this.dataDir, required this.streams})
-      : _env = List.of(configs) {
+      {required this.cacheDir, required this.dataDir, required this.streams, String? tmdbKey})
+      : _env = List.of(configs),
+        tmdb = tmdbKey == null ? null : Tmdb(tmdbKey) {
     activeId = _env.first.id;
   }
 
@@ -58,7 +63,7 @@ class Services {
   VodCatalog? get vod {
     final src = catalog.source;
     if (src is! XtreamSource) return null;
-    return _vod.putIfAbsent(activeId, () => VodCatalog(src, images));
+    return _vod.putIfAbsent(activeId, () => VodCatalog(src, images, tmdb: tmdb));
   }
 
   /// Writes any unsaved watch progress (on shutdown).

@@ -27,7 +27,9 @@ server" on the sign-in screen). Shared favourites, several services and the webs
 - Pinned groups (hold OK on a group).
 - Movies and series (Xtream logins): rows by group with a large preview of
   whatever is selected, a page per title with seasons and episodes, Continue
-  watching, and search. The player skips with Left/Right (hold to go faster),
+  watching, and search. With a free TMDB key, Popular and every genre are
+  sorted by real popularity (how many people rated a title, and how well);
+  the server fetches TMDB's lists once a day. The player skips with Left/Right (hold to go faster),
   remembers where you stopped on every device, picks audio and subtitle
   tracks (Down), and offers the next episode at the end. The apps play the
   provider's file through the server, so seeking is instant; the website gets
@@ -109,6 +111,7 @@ Settings (in `.env`):
 | `LUMEN_REQUIRE_MULLVAD` | `true`: only stream when traffic goes through Mullvad |
 | `LUMEN_REFRESH_HOURS` | How often to reload the channel list and guide (default 6) |
 | `LUMEN_PORT` | Port to listen on (default 8097) |
+| `LUMEN_TMDB_KEY` | Optional free [TMDB](https://www.themoviedb.org/settings/api) key: sorts movies and series by popularity |
 
 Services can also be added and removed from the apps (Settings → TV service);
 those are kept in `data/`, along with where each movie and episode was left

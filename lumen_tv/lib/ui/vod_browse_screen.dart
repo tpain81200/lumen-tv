@@ -15,7 +15,7 @@ void openTitle(BuildContext context, VodTitle t) =>
     context.push('/${t.isSeries ? 'show' : 'movie'}/${t.id}', extra: t);
 
 /// Movies or Series: a large preview of whatever is focused, then rows —
-/// Continue watching, Popular, Recently added, and one per group.
+/// Continue watching, Popular, then one per genre.
 class VodBrowseScreen extends StatefulWidget {
   final VodKind kind;
   const VodBrowseScreen({super.key, required this.kind});
@@ -234,22 +234,13 @@ class _VodBrowseScreenState extends State<VodBrowseScreen> {
           onSelect: (t) => openTitle(context, t),
           onFocus: _focused,
         ),
-      PosterRow(
-        key: const ValueKey('recent'),
-        label: 'Recently added',
-        items: home.recent,
-        posterWidth: w,
-        firstNode: home.continuing.isEmpty && home.popular.isEmpty ? _first : null,
-        onSelect: (t) => openTitle(context, t),
-        onFocus: _focused,
-        onSeeAll: home.total > home.recent.length ? () => _seeAll(null, 'All $_noun') : null,
-      ),
-      for (final g in home.groups)
+      for (final (i, g) in home.groups.indexed)
         PosterRow(
           key: ValueKey('g${g.id}'),
           label: g.name,
           load: (o, l) => app.vod!.list(widget.kind, g.id, o, l),
           posterWidth: w,
+          firstNode: i == 0 && home.continuing.isEmpty && home.popular.isEmpty ? _first : null,
           onSelect: (t) => openTitle(context, t),
           onFocus: _focused,
           onSeeAll: () => _seeAll(g.id, g.name),

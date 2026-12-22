@@ -1,0 +1,117 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:lumen_core/sources/net.dart' show userAgent;
+import 'package:lumen_core/vod.dart';
+
+import 'catalog.dart' show log;
+
+/// What's popular, from The Movie Database (themoviedb.org): its popular,
+/// trending and most-rated movies and series, fetched once a day through
+/// the VPN. Providers don't say how many people rated a title; TMDB does.
+///
+/// Needs a free TMDB key: LUMEN_TMDB_KEY, either the v3 "API key" or the
+/// v4 "API read access token". The key never appears in logs or errors.
+class Tmdb {
+  final String key;
+  final Uri base;
+  final Duration maxAge;
+
+  final Map<VodKind, List<TmdbTitle>> _titles = {};
+  DateTime? loadedAt;
+  Future<bool>? _loading;
+
+  Tmdb(this.key, {Uri? base, this.maxAge = const Duration(hours: 24)})
+      : base = base ?? Uri.parse('https://api.themoviedb.org/3/');
+
+  List<TmdbTitle> titles(VodKind k) => _titles[k] ?? const [];
+
+  bool get stale => loadedAt == null || DateTime.now().difference(loadedAt!) > maxAge;
+
+  /// A read access token is a long JWT ("eyJ..."); an API key is 32 hex digits.
+  bool get _isToken => key.startsWith('eyJ');
+
+  Future<Map<String, dynamic>> _get(String path, Map<String, String> q) async {
+    final uri = base.resolve(path).replace(queryParameters: {
+      ...q,
+      'language': 'en-US',
+      if (!_isToken) 'api_key': key,
+    });
+    final res = await http.get(uri, headers: {
+      'User-Agent': userAgent,
+      'Accept': 'application/json',
+      if (_isToken) 'Authorization': 'Bearer $key',
+    }).timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) throw _TmdbError(res.statusCode);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  /// Loads the lists (a few hundred titles of each kind). Returns whether it
+  /// worked; a failure keeps the previous day's lists.
+  Future<bool> refresh() => _loading ??= () async {
+        try {
+          final out = <VodKind, List<TmdbTitle>>{};
+          for (final kind in VodKind.values) {
+            final t = kind == VodKind.movie ? 'movie' : 'tv';
+            final byId = <int, TmdbTitle>{};
+            Future<void> pages(String path, int n, [Map<String, String> q = const {}]) async {
+              for (var p = 1; p <= n; p++) {
+                final j = await _get(path, {...q, 'page': '$p'});
+                for (final r in (j['results'] as List? ?? const [])) {
+                  if (r is! Map) continue;
+                  final id = (r['id'] as num?)?.toInt();
+                  if (id == null) continue;
+                  final date = '${r['release_date'] ?? r['first_air_date'] ?? ''}';
+                  byId[id] = TmdbTitle(
+                    title: '${r['title'] ?? r['name'] ?? ''}',
+                    original: '${r['original_title'] ?? r['original_name'] ?? ''}',
+                    year: int.tryParse(date.length >= 4 ? date.substring(0, 4) : ''),
+                    popularity: (r['popularity'] as num?)?.toDouble() ?? 0,
+                    votes: (r['vote_count'] as num?)?.toInt() ?? 0,
+                    rating: (r['vote_average'] as num?)?.toDouble() ?? 0,
+                  );
+                }
+                final total = (j['total_pages'] as num?)?.toInt() ?? 1;
+                if (p >= total) break;
+              }
+            }
+
+            await pages('$t/popular', 15);
+            await pages('trending/$t/week', 5);
+            // The most-rated of all time, so classics rank in their genres too.
+            await pages(
+                'discover/$t', 25, {'sort_by': 'vote_count.desc', 'include_adult': 'false'});
+            out[kind] = byId.values.toList();
+          }
+          _titles
+            ..clear()
+            ..addAll(out);
+          loadedAt = DateTime.now();
+          log('tmdb: ${titles(VodKind.movie).length} movies, ${titles(VodKind.series).length} series');
+          return true;
+        } on _TmdbError catch (e) {
+          log('tmdb failed: TMDB answered HTTP ${e.status}${e.status == 401 ? ' (check LUMEN_TMDB_KEY)' : ''}');
+          return false;
+        } catch (e) {
+          log('tmdb failed: ${describeTmdbError(e)}');
+          return false;
+        } finally {
+          _loading = null;
+        }
+      }();
+}
+
+class _TmdbError implements Exception {
+  final int status;
+  _TmdbError(this.status);
+}
+
+/// Errors from the HTTP client can quote the request address, which holds
+/// the key: never show more than the kind of failure.
+String describeTmdbError(Object e) {
+  if (e is TimeoutException) return 'TMDB took too long to answer';
+  final s = '$e';
+  if (s.contains('SocketException') || s.contains('ClientException')) return 'could not reach TMDB';
+  return e.runtimeType.toString();
+}

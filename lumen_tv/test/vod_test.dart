@@ -21,8 +21,9 @@ class FakeVod implements VodRepo {
   Future<VodHome> home(VodKind kind) async => VodHome(
         const [VodGroup('g1', 'Drama', 12)],
         kind == VodKind.movie ? [movie(9, pos: 1200)] : const [],
-        [for (var i = 1; i <= 6; i++) movie(i)],
+        const [],
         40,
+        popular: [for (var i = 1; i <= 6; i++) movie(i)],
       );
 
   @override
@@ -86,7 +87,7 @@ void main() {
     expect(clock(245), '4:05');
   });
 
-  testWidgets('Movies page: Continue watching first, the preview follows the remote', (tester) async {
+  testWidgets('Movies page: Continue watching, Popular, genres; the preview follows the remote', (tester) async {
     debugPointerUi = false;
     addTearDown(() => debugPointerUi = null);
     tester.view.physicalSize = const Size(1920, 1080);
@@ -106,14 +107,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Continue watching'), findsOneWidget);
-    expect(find.text('Recently added'), findsOneWidget);
+    expect(find.text('Popular'), findsOneWidget);
+    expect(find.text('Recently added'), findsNothing);
     expect(find.text('Drama'), findsWidgets); // a group row
     // The first poster (the one in progress) has focus, and the preview shows
     // it (each title appears once on its artless poster, once in the preview).
     expect(find.text('Movie 9'), findsNWidgets(2));
     expect(find.text('Movie 1'), findsOneWidget);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown); // to Recently added
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown); // to Popular
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
     expect(find.text('Movie 1'), findsNWidgets(2));

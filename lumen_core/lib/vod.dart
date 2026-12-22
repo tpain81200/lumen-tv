@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'models.dart';
 import 'search.dart';
@@ -163,20 +164,57 @@ class VodLibrary {
     required this.series,
   });
 
-  static VodLibrary empty() =>
-      VodLibrary(movieCategories: const [], seriesCategories: const [], movies: const [], series: const []);
+  // Popularity from TMDB (see matchScores), by title id. Empty: not known.
+  final Map<String, double> _movieScore = {};
+  final Map<String, double> _seriesScore = {};
+  Map<String, double> _scores(VodKind k) => k == VodKind.movie ? _movieScore : _seriesScore;
+
+  bool hasScores(VodKind k) => _scores(k).isNotEmpty;
+  double? score(VodKind k, String id) => _scores(k)[id];
+
+  /// Sets how popular titles are; groups and Popular are sorted by it.
+  void setScores(VodKind k, Map<String, double> scores) {
+    _scores(k)
+      ..clear()
+      ..addAll(scores);
+    _byCat.removeWhere((key, _) => key.startsWith('${k.name}/'));
+  }
+
+  static VodLibrary empty() => VodLibrary(
+      movieCategories: const [], seriesCategories: const [], movies: const [], series: const []);
 
   List<Category> categories(VodKind k) => k == VodKind.movie ? movieCategories : seriesCategories;
   List<VodItem> items(VodKind k) => k == VodKind.movie ? movies : series;
   VodItem? byId(VodKind k, String id) => k == VodKind.movie ? _movieById[id] : _seriesById[id];
 
-  /// Newest first. [categoryId] null: everything.
-  List<VodItem> list(VodKind k, String? categoryId) => _byCat.putIfAbsent('${k.name}/$categoryId', () {
+  /// Newest first. [categoryId] null: everything (newest first, as is).
+  /// In a group, titles with a poster come first: the provider's very newest
+  /// uploads often have none yet and would otherwise lead every row.
+  List<VodItem> list(VodKind k, String? categoryId) =>
+      _byCat.putIfAbsent('${k.name}/$categoryId', () {
         final src = items(k);
         final l = categoryId == null
             ? List.of(src)
-            : [for (final i in src) if (i.categoryIds.contains(categoryId)) i];
-        l.sort((a, b) => b.added.compareTo(a.added));
+            : [
+                for (final i in src)
+                  if (i.categoryIds.contains(categoryId)) i
+              ];
+        final sc = _scores(k);
+        l.sort((a, b) {
+          // The most popular first (rated by many, and rated well), when known.
+          if (categoryId != null && sc.isNotEmpty) {
+            final x = sc[a.id], y = sc[b.id];
+            if (x != null || y != null) {
+              if (x == null) return 1;
+              if (y == null) return -1;
+              return y.compareTo(x);
+            }
+          }
+          if (categoryId != null && (a.poster == null) != (b.poster == null)) {
+            return a.poster == null ? 1 : -1;
+          }
+          return b.added.compareTo(a.added);
+        });
         return l;
       });
 
@@ -185,6 +223,15 @@ class VodLibrary {
   /// added first (what the provider is adding is what people want now).
   /// Rated ones only, so the bare placeholders of brand-new uploads stay out.
   List<VodItem> popular(VodKind k, {int limit = 30, DateTime? now}) {
+    final sc = _scores(k);
+    if (sc.length >= limit ~/ 2) {
+      // Known popularity (TMDB): the most popular with a poster.
+      final known = [
+        for (final i in items(k))
+          if (i.poster != null && sc[i.id] != null) i
+      ]..sort((a, b) => sc[b.id]!.compareTo(sc[a.id]!));
+      return known.take(limit).toList();
+    }
     final year = (now ?? DateTime.now()).year;
     List<VodItem> pick(int fromYear) => [
           for (final i in list(k, null))
@@ -245,7 +292,12 @@ String? _image(dynamic v) {
 }
 
 List<String> _images(dynamic v) {
-  if (v is List) return [for (final e in v) if (_image(e) != null) _image(e)!];
+  if (v is List) {
+    return [
+      for (final e in v)
+        if (_image(e) != null) _image(e)!
+    ];
+  }
   final one = _image(v);
   return one == null ? const [] : [one];
 }
@@ -255,6 +307,11 @@ final _catPrefix = RegExp(r'^\s*(movies?|series|vod|tv\s*shows?)\s*[-|:]\s*', ca
 
 /// Mirror groups some panels add ("Server 1", "Server 2 NEW"): not genres.
 final _serverCat = RegExp(r'^\s*server\s*\d+\b', caseSensitive: false);
+
+/// "New Releases", "Recently added", "Latest": not genres, and mostly the
+/// provider's newest uploads, which often have no poster yet.
+final _newCat = RegExp(r'^\s*(new(\s+releases?)?|recently\s+added|latest(\s+added)?)\s*$',
+    caseSensitive: false);
 
 /// "Movie-Action" → "Action".
 String cleanCategoryName(String name) {
@@ -276,7 +333,8 @@ String cleanCategoryName(String name) {
       blocked.add(id);
       continue;
     }
-    if (_serverCat.hasMatch(name)) continue; // hidden, but its items stay
+    // Hidden, but their titles stay in their genres and in search.
+    if (_serverCat.hasMatch(name) || _newCat.hasMatch(cleanCategoryName(name))) continue;
     cats.add(Category(id, cleanCategoryName(name)));
   }
   final items = <VodItem>[];
@@ -314,7 +372,13 @@ String cleanCategoryName(String name) {
     ));
   }
   final used = {for (final i in items) ...i.categoryIds};
-  return ([for (final c in cats) if (used.contains(c.id)) c], items);
+  return (
+    [
+      for (final c in cats)
+        if (used.contains(c.id)) c
+    ],
+    items
+  );
 }
 
 MovieInfo parseMovieInfo(String json) {
@@ -383,8 +447,7 @@ SeriesInfo parseSeriesInfo(String json) {
     }
   }
   // Real seasons first, specials (season 0) last.
-  final order = bySeason.keys.toList()
-    ..sort((a, b) => a == 0 ? 1 : (b == 0 ? -1 : a.compareTo(b)));
+  final order = bySeason.keys.toList()..sort((a, b) => a == 0 ? 1 : (b == 0 ? -1 : a.compareTo(b)));
   return SeriesInfo(
     title: seriesTitle,
     plot: _s(info['plot']),
@@ -400,4 +463,78 @@ SeriesInfo parseSeriesInfo(String json) {
             bySeason[n]!..sort((a, b) => a.number.compareTo(b.number))),
     ],
   );
+}
+
+// ------------------------------------------------------------------ TMDB
+
+/// A title from The Movie Database's popular, trending or most-rated lists.
+class TmdbTitle {
+  final String title;
+  final String original;
+  final int? year;
+  final double popularity;
+  final int votes;
+  final double rating;
+
+  const TmdbTitle({
+    required this.title,
+    this.original = '',
+    this.year,
+    this.popularity = 0,
+    this.votes = 0,
+    this.rating = 0,
+  });
+
+  /// "Popularity": how many people rated it and how well, together (a
+  /// weighted rating, so a handful of 10s doesn't beat thousands of 8s),
+  /// nudged up by how much it's being watched right now.
+  double get score {
+    const m = 300.0, c = 6.5; // votes needed to trust a rating; typical rating
+    final v = votes.toDouble();
+    final weighted = (v / (v + m)) * rating + (m / (v + m)) * c;
+    return weighted *
+        (math.log(1 + v) / math.ln10) *
+        (1 + math.log(1 + popularity) / math.ln10 / 3);
+  }
+}
+
+final _articles = RegExp(r'^(the|a|an)\s+');
+
+/// "The Lord of the Rings: The Two Towers" → "lord of the rings the two towers".
+String titleKey(String t) => t
+    .toLowerCase()
+    .replaceAll('&', ' and ')
+    .replaceAll(RegExp(r"['’]"), '')
+    .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+    .trim()
+    .replaceFirst(_articles, '');
+
+/// Gives each provider title the score of the TMDB title it is: same name
+/// (or original name) and the same year (one either way, as release dates
+/// differ by country). Titles without a year match only an unambiguous name.
+Map<String, double> matchScores(List<VodItem> items, List<TmdbTitle> tmdb) {
+  final byKey = <String, List<TmdbTitle>>{};
+  for (final t in tmdb) {
+    for (final n in {titleKey(t.title), if (t.original.isNotEmpty) titleKey(t.original)}) {
+      if (n.isNotEmpty) (byKey[n] ??= []).add(t);
+    }
+  }
+  final out = <String, double>{};
+  for (final i in items) {
+    final cands = byKey[titleKey(i.title)];
+    if (cands == null) continue;
+    final y = int.tryParse(i.year ?? '');
+    TmdbTitle? hit;
+    if (y != null) {
+      for (final c in cands) {
+        if (c.year != null && (c.year! - y).abs() <= 1 && (hit == null || c.score > hit.score)) {
+          hit = c;
+        }
+      }
+    } else if (cands.length == 1) {
+      hit = cands.first;
+    }
+    if (hit != null) out[i.id] = hit.score;
+  }
+  return out;
 }

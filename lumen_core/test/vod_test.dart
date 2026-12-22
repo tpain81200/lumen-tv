@@ -10,6 +10,7 @@ void main() {
     {'category_id': '2', 'category_name': 'Adult'},
     {'category_id': '3', 'category_name': 'Server 1'},
     {'category_id': '4', 'category_name': 'Movies-Empty'},
+    {'category_id': '6', 'category_name': 'Movies-New Releases'},
   ]);
   final movies = jsonEncode([
     {
@@ -21,7 +22,7 @@ void main() {
       'rating': 8.3,
       'added': '100',
       'category_id': '1',
-      'category_ids': [1, 3],
+      'category_ids': [1, 3, 6],
       'container_extension': 'mkv',
     },
     {
@@ -39,7 +40,7 @@ void main() {
 
   test('movie list: names, years, groups, adult and mirror groups', () {
     final (c, items) = parseVodList(['movie', cats, movies]);
-    expect([for (final x in c) x.name], ['Action']); // Adult hidden, Server 1 hidden, empty dropped
+    expect([for (final x in c) x.name], ['Action']); // Adult, Server 1 and New Releases hidden; empty dropped
     expect([for (final i in items) i.id], ['10', '11']);
     final heat = items.first;
     expect(heat.title, 'Heat');
@@ -58,6 +59,13 @@ void main() {
     final lib = VodLibrary(movieCategories: c, seriesCategories: const [], movies: items, series: const []);
     expect([for (final i in lib.list(VodKind.movie, null)) i.id], ['11', '10']);
     expect([for (final i in lib.list(VodKind.movie, '1')) i.id], ['10']);
+    // In a group, titles with a poster come first, then the rest, newest first.
+    final g = VodLibrary(movieCategories: const [], seriesCategories: const [], series: const [], movies: [
+      VodItem(kind: VodKind.movie, id: 'old', title: 'Old', poster: 'http://x/o.jpg', categoryIds: const ['g'], added: 1),
+      VodItem(kind: VodKind.movie, id: 'bare', title: 'Bare', categoryIds: const ['g'], added: 9),
+      VodItem(kind: VodKind.movie, id: 'new', title: 'New', poster: 'http://x/n.jpg', categoryIds: const ['g'], added: 5),
+    ]);
+    expect([for (final i in g.list(VodKind.movie, 'g')) i.id], ['new', 'old', 'bare']);
     expect(lib.search(VodKind.movie, 'heat').single.id, '10');
     expect(lib.search(VodKind.movie, 'ronn').single.id, '11'); // one typo
     expect(lib.search(VodKind.movie, 'zzz'), isEmpty);
@@ -84,6 +92,51 @@ void main() {
     expect([for (final i in lib.popular(VodKind.movie, limit: 2, now: now)) i.id], ['d', 'a']);
     // Too few this year and last: reaches back three years, still no old ones.
     expect([for (final i in lib.popular(VodKind.movie, limit: 5, now: now)) i.id], ['d', 'a']);
+  });
+
+  test('TMDB: many good ratings beat a few perfect ones; trending nudges up', () {
+    const few = TmdbTitle(title: 'A', votes: 12, rating: 10);
+    const many = TmdbTitle(title: 'B', votes: 25000, rating: 8.1);
+    const mid = TmdbTitle(title: 'C', votes: 3000, rating: 7.4);
+    const midTrending = TmdbTitle(title: 'D', votes: 3000, rating: 7.4, popularity: 900);
+    expect(many.score, greaterThan(mid.score));
+    expect(mid.score, greaterThan(few.score));
+    expect(midTrending.score, greaterThan(mid.score));
+  });
+
+  test('TMDB titles match provider titles by name and year', () {
+    VodItem m(String id, String title, String? year) =>
+        VodItem(kind: VodKind.movie, id: id, title: title, year: year, poster: 'http://x/$id.jpg');
+    final scores = matchScores([
+      m('1', 'The Lord of the Rings: The Two Towers', '2002'),
+      m('2', 'Dune: Part Two', '2024'),
+      m('3', 'Dune', '1984'), // the old one: not the 2021 film
+      m('4', 'Amélie', null), // no year: matches the unambiguous name
+      m('5', 'Heat', '1995'),
+    ], const [
+      TmdbTitle(title: 'The Lord of the Rings: The Two Towers', year: 2002, votes: 22000, rating: 8.4),
+      TmdbTitle(title: 'Dune: Part Two', year: 2024, votes: 6000, rating: 8.2),
+      TmdbTitle(title: 'Dune', year: 2021, votes: 12000, rating: 7.8),
+      TmdbTitle(title: 'Amelie', original: 'Amélie', year: 2001, votes: 11000, rating: 7.9),
+    ]);
+    expect(scores.keys.toSet(), {'1', '2', '4'});
+  });
+
+  test('with popularity known, groups and Popular follow it', () {
+    VodItem m(String id, {bool poster = true, int added = 0}) => VodItem(
+        kind: VodKind.movie, id: id, title: 'M$id', poster: poster ? 'http://x/$id.jpg' : null,
+        categoryIds: const ['g'], added: added, year: '2026', rating: 7);
+    final lib = VodLibrary(movieCategories: const [], seriesCategories: const [], series: const [], movies: [
+      m('new', added: 9),
+      m('hit', added: 1),
+      m('ok', added: 2),
+      m('bare', poster: false, added: 8),
+    ]);
+    lib.setScores(VodKind.movie, {'hit': 50, 'ok': 20, 'bare': 90});
+    // Known first, most popular first; then the rest as before.
+    expect([for (final i in lib.list(VodKind.movie, 'g')) i.id], ['bare', 'hit', 'ok', 'new']);
+    // Popular needs a poster.
+    expect([for (final i in lib.popular(VodKind.movie, limit: 4)) i.id], ['hit', 'ok']);
   });
 
   test('series info: seasons in order, specials last, tidy episode titles', () {

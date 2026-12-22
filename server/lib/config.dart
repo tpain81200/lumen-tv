@@ -85,6 +85,9 @@ class Config {
   final bool requireMullvad;
   final String ffmpeg;
 
+  /// TMDB key for popularity (optional): see tmdb.dart.
+  final String? tmdbKey;
+
   Config({
     this.sources = const [],
     this.playlistUrl,
@@ -103,6 +106,7 @@ class Config {
     this.refreshEvery = const Duration(hours: 6),
     this.requireMullvad = true,
     this.ffmpeg = 'ffmpeg',
+    this.tmdbKey,
   });
 
   factory Config.fromEnvironment([Map<String, String>? env]) {
@@ -158,6 +162,7 @@ class Config {
       refreshEvery: Duration(hours: int.tryParse(opt('LUMEN_REFRESH_HOURS') ?? '') ?? 6),
       requireMullvad: (opt('LUMEN_REQUIRE_MULLVAD') ?? 'true').toLowerCase() != 'false',
       ffmpeg: opt('LUMEN_FFMPEG') ?? 'ffmpeg',
+      tmdbKey: opt('LUMEN_TMDB_KEY'),
     );
     if (cfg.sources.isEmpty) {
       throw StateError('Set LUMEN_SOURCE_1_PLAYLIST_URL, or all of LUMEN_SOURCE_1_XTREAM_SERVER, '

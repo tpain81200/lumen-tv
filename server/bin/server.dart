@@ -22,7 +22,7 @@ Future<void> main() async {
   final vpn = VpnCheck();
   final streams = StreamManager(hlsRoot: cfg.hlsDir, start: ffmpegStarter(cfg.ffmpeg))..startSweeper();
   final services = Services(cfg.sources,
-      cacheDir: cfg.cacheDir, dataDir: cfg.dataDir, streams: streams);
+      cacheDir: cfg.cacheDir, dataDir: cfg.dataDir, streams: streams, tmdbKey: cfg.tmdbKey);
   await services.load();
   log('services: ${cfg.sources.map((s) => s.name).join(', ')}; '
       'watching ${services.activeConfig.name}');

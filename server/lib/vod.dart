@@ -10,6 +10,7 @@ import 'package:lumen_core/vod.dart';
 
 import 'catalog.dart' show log;
 import 'streams.dart' show redactUrls;
+import 'tmdb.dart';
 
 /// Movies and series of one Xtream service. Loaded the first time someone
 /// opens Movies or Series (it's big), then kept for [maxAge].
@@ -17,6 +18,9 @@ class VodCatalog {
   final XtreamSource source;
   final ImageStore images;
   final Duration maxAge;
+
+  /// Popularity (optional): sorts groups and picks Popular.
+  final Tmdb? tmdb;
 
   VodLibrary? library;
   DateTime? loadedAt;
@@ -26,7 +30,7 @@ class VodCatalog {
   final _movies = _Lru<MovieInfo>(300);
   final _series = _Lru<SeriesInfo>(200);
 
-  VodCatalog(this.source, this.images, {this.maxAge = const Duration(hours: 12)});
+  VodCatalog(this.source, this.images, {this.maxAge = const Duration(hours: 12), this.tmdb});
 
   bool get loading => _loading != null;
 
@@ -36,6 +40,8 @@ class VodCatalog {
     final at = loadedAt;
     if (library != null) {
       if (at != null && DateTime.now().difference(at) > maxAge) unawaited(refresh());
+      final t = tmdb;
+      if (t != null && t.stale) unawaited(t.refresh().then((ok) => ok ? rank() : null));
       return library;
     }
     await refresh();
@@ -53,6 +59,11 @@ class VodCatalog {
             if (i.backdrop != null) images.token(i.backdrop!);
           }
           log('movies and series loaded: ${lib.movies.length} movies, ${lib.series.length} series');
+          final t = tmdb;
+          if (t != null) {
+            if (t.stale) await t.refresh();
+            rank();
+          }
         } catch (e) {
           error = redactUrls(describeError(e), '');
           log('movies and series failed: $error');
@@ -60,6 +71,17 @@ class VodCatalog {
           _loading = null;
         }
       }();
+
+  /// Matches TMDB's lists to this provider's titles and sorts by them.
+  void rank() {
+    final lib = library, t = tmdb;
+    if (lib == null || t == null) return;
+    for (final kind in VodKind.values) {
+      final s = matchScores(lib.items(kind), t.titles(kind));
+      lib.setScores(kind, s);
+      log('tmdb: ${s.length} ${kind == VodKind.movie ? 'movies' : 'series'} ranked');
+    }
+  }
 
   Future<MovieInfo> movie(String id) async {
     final hit = _movies[id];
@@ -144,9 +166,8 @@ class ImageStore {
     if (miss != null && DateTime.now().difference(miss) < const Duration(hours: 1)) return null;
     return _fetches[t] ??= () async {
       try {
-        final res = await http
-            .get(Uri.parse(url), headers: {'User-Agent': userAgent})
-            .timeout(const Duration(seconds: 15));
+        final res = await http.get(Uri.parse(url),
+            headers: {'User-Agent': userAgent}).timeout(const Duration(seconds: 15));
         final type = res.headers['content-type'] ?? '';
         if (res.statusCode != 200 ||
             !type.startsWith('image/') ||
