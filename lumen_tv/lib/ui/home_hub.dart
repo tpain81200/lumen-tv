@@ -45,6 +45,9 @@ class _HomeHubState extends State<HomeHub> {
   int _seenWatched = -1;
   ValueNotifier<int>? _watched;
 
+  /// Channels whose listings Home has asked for (once each; the app keeps them).
+  final Set<String> _guideAsked = {};
+
   @override
   void initState() {
     super.initState();
@@ -106,6 +109,24 @@ class _HomeHubState extends State<HomeHub> {
     } catch (_) {}
   }
 
+  /// Home shows its own channels (favourites, or the first of All), which
+  /// needn't be in the group the guide last fetched: ask for their listings.
+  void _askGuide(AppState app, Iterable<Channel> channels) {
+    var asked = false;
+    for (final c in channels) {
+      if (c.epgId == null || app.programmesFor(c).isNotEmpty || !_guideAsked.add(c.id)) continue;
+      asked = true;
+      unawaited(app.guideFor(c).then((l) {
+        if (l.isEmpty) _guideAsked.remove(c.id); // try again on a later visit
+      }));
+    }
+    if (asked) {
+      Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
   /// The channel the preview features when nothing below is focused.
   Channel? _featured(AppState app) =>
       app.playback.current ??
@@ -145,6 +166,8 @@ class _HomeHubState extends State<HomeHub> {
       );
     }
     final favs = _favourites(app);
+    final featured0 = _featured(app);
+    _askGuide(app, [if (featured0 != null) featured0, ...favs]);
     final hasFavs = app.channelsFor(AppState.favId).isNotEmpty;
     final w = compact ? 108.0 : 132.0;
     final rows = <Widget>[
