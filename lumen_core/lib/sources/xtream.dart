@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:isolate';
 
 import '../models.dart';
+import '../vod.dart';
 import 'adult_filter.dart';
 import 'net.dart';
 import 'source.dart';
@@ -94,6 +95,37 @@ class XtreamSource implements PlaylistSource {
     ]);
     final args = [parts[0], parts[1], server, username, password, ext];
     return Isolate.run(() => parseXtreamLive(args));
+  }
+
+  /// Every movie and series, with their groups (big: tens of thousands).
+  Future<VodLibrary> loadVod() async {
+    const t = Duration(seconds: 120);
+    final parts = await Future.wait([
+      fetchText(_api({'action': 'get_vod_categories'}), timeout: t),
+      fetchText(_api({'action': 'get_vod_streams'}), timeout: t),
+      fetchText(_api({'action': 'get_series_categories'}), timeout: t),
+      fetchText(_api({'action': 'get_series'}), timeout: t),
+    ]);
+    return Isolate.run(() {
+      final (mc, m) = parseVodList(['movie', parts[0], parts[1]]);
+      final (sc, s) = parseVodList(['series', parts[2], parts[3]]);
+      return VodLibrary(movieCategories: mc, seriesCategories: sc, movies: m, series: s);
+    });
+  }
+
+  Future<MovieInfo> movieInfo(String id) async => parseMovieInfo(await fetchText(
+      _api({'action': 'get_vod_info', 'vod_id': id}),
+      timeout: const Duration(seconds: 20)));
+
+  Future<SeriesInfo> seriesInfo(String id) async => parseSeriesInfo(await fetchText(
+      _api({'action': 'get_series_info', 'series_id': id}),
+      timeout: const Duration(seconds: 30)));
+
+  /// Address of a movie ([series] false) or an episode file.
+  String vodUrl(String id, String ext, {bool series = false}) {
+    final u = Uri.encodeComponent(username), p = Uri.encodeComponent(password);
+    final safeExt = RegExp(r'^[a-z0-9]{1,5}$').hasMatch(ext) ? ext : 'mp4';
+    return '$server${series ? 'series' : 'movie'}/$u/$p/$id.$safeExt';
   }
 
   @override

@@ -60,12 +60,7 @@ class _LumenAppState extends State<LumenApp> {
       title: 'Lumen TV',
       debugShowCheckedModeBanner: false,
       routerConfig: _router,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.dark),
-        scaffoldBackgroundColor: background,
-        useMaterial3: true,
-      ),
+      theme: Ui.theme(),
       shortcuts: {
         ...WidgetsApp.defaultShortcuts,
         const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent(),
@@ -80,8 +75,7 @@ class _LumenAppState extends State<LumenApp> {
         const SingleActivator(LogicalKeyboardKey.arrowRight):
             const DirectionalFocusIntent(TraversalDirection.right),
       },
-      builder: (context, child) =>
-          _TvScale(child: _PipFrame(child: _DesktopFrame(child: child!))),
+      builder: (context, child) => _TvScale(child: _PipFrame(child: _DesktopFrame(child: child!))),
     );
   }
 }

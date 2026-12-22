@@ -14,6 +14,7 @@ import 'sources/net.dart';
 import 'sources/source.dart';
 import 'sources/xmltv.dart';
 import 'sources/xtream.dart';
+import 'vod/vod_data.dart';
 
 class _GuideEntry {
   final DateTime at;
@@ -80,6 +81,28 @@ class AppState extends ChangeNotifier {
   PlaylistSource? source;
   Library? library;
 
+  /// Movies and series of the current service (Xtream logins only), or null.
+  VodRepo? get vod {
+    if (debugVod != null) return debugVod;
+    final s = source;
+    if (s is XtreamSource) {
+      return _vodRepo is DirectVodRepo && (_vodRepo as DirectVodRepo).source == s
+          ? _vodRepo
+          : _vodRepo = DirectVodRepo(s, _prefs);
+    }
+    if (s is ServerSource && serverStatus['vod'] == true) return _vodRepo ??= ServerVodRepo();
+    return null;
+  }
+
+  VodRepo? _vodRepo;
+
+  /// Tests: movies and series from a stand-in.
+  @visibleForTesting
+  VodRepo? debugVod;
+
+  /// Bumped when a movie or episode was watched, so Continue watching refreshes.
+  final ValueNotifier<int> vodWatched = ValueNotifier(0);
+
   /// The IPTV services set up on the server, as (id, name).
   List<(String, String)> get services => [
         for (final s in (serverStatus['sources'] as List? ?? const []))
@@ -93,8 +116,7 @@ class AppState extends ChangeNotifier {
   /// The service everyone is watching (chosen on the server).
   String? get serviceId => serverStatus['source'] as String?;
 
-  String get serviceName =>
-      services.where((s) => s.$1 == serviceId).firstOrNull?.$2 ?? '';
+  String get serviceName => services.where((s) => s.$1 == serviceId).firstOrNull?.$2 ?? '';
 
   /// Which service the channel list on screen came from.
   String? _loadedService;
@@ -161,8 +183,8 @@ class AppState extends ChangeNotifier {
     if (!kIsWeb) {
       // Leaving the app frees the stream on the server; coming back resumes it.
       // (A floating window counts as still in the app.)
-      _lifecycle = AppLifecycleListener(
-          onHide: () => playback.suspend(), onShow: () => playback.wake());
+      _lifecycle =
+          AppLifecycleListener(onHide: () => playback.suspend(), onShow: () => playback.wake());
     }
   }
 
@@ -315,7 +337,10 @@ class AppState extends ChangeNotifier {
       ..removeAt(at)
       ..insert(to, id);
     // Favourites missing from the current list (e.g. gone from the playlist) keep their place at the end.
-    final rest = [for (final f in favorites) if (!list.contains(f)) f];
+    final rest = [
+      for (final f in favorites)
+        if (!list.contains(f)) f
+    ];
     favorites
       ..clear()
       ..addAll([...list, ...rest]);

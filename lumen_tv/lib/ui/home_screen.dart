@@ -349,9 +349,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _header(AppState app) {
     return Row(children: [
-      const Text('Channel list', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-      const SizedBox(width: 16),
-      Text(app.source?.label ?? '', style: const TextStyle(color: muted, fontSize: 16)),
+      const Text('Live channels', style: Ui.title),
       if ((app.loading && app.library != null) || app.guideLoading) ...[
         const SizedBox(width: 16),
         const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
@@ -363,10 +361,8 @@ class _HomeScreenState extends State<HomeScreen> {
       Text(
           pointerUi
               ? 'Click a channel to watch  ·  click again for full screen'
-              : '◀ menu  ·  hold OK on a group to pin it',
+              : 'Hold OK on a group to pin it  ·  on a channel to make it a favourite',
           style: const TextStyle(color: muted, fontSize: 13)),
-      const SizedBox(width: 24),
-      Text(hm(_now), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
     ]);
   }
 
@@ -638,7 +634,7 @@ class _ErrorView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.error_outline, size: 48, color: Colors.redAccent),
+        const Icon(Icons.error_outline, size: 48, color: Ui.live),
         const SizedBox(height: 12),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),

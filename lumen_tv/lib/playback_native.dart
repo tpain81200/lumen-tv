@@ -79,6 +79,37 @@ class Playback extends ChangeNotifier {
 
   void resume() {}
 
+  /// A movie is using the player (see VodPlayer): live-TV handling is off.
+  bool lent = false;
+
+  /// Hands the player to a movie: stops the channel and frees the stream.
+  Player lend() {
+    stop();
+    _suspended = null;
+    lent = true;
+    return player;
+  }
+
+  /// The movie is done with the player: tell the server this device left,
+  /// or start the channel someone picked meanwhile (e.g. from the home screen).
+  void giveBack() {
+    if (!lent) return;
+    lent = false;
+    final next = _afterLend;
+    _afterLend = null;
+    if (!subtitlesOn) unawaited(player.setSubtitleTrack(SubtitleTrack.no()));
+    if (next != null) {
+      // The server swaps the movie for the channel; no need to leave first.
+      unawaited(player.stop());
+      play(next.$1, next.$2);
+    } else {
+      stop();
+    }
+  }
+
+  (Channel, List<Channel>)? _afterLend;
+  bool get hasPending => _afterLend != null;
+
   /// The video surface. Several can exist (guide preview + full screen);
   /// they all show this one player.
   Widget view({BoxFit fit = BoxFit.contain}) =>
@@ -86,11 +117,12 @@ class Playback extends ChangeNotifier {
 
   Playback() {
     player.stream.buffering.listen((b) {
+      if (lent) return;
       buffering = b;
       notifyListeners();
     });
     player.stream.playing.listen((p) {
-      if (p) {
+      if (p && !lent) {
         _retries = 0;
         if (error != null) {
           error = null;
@@ -100,15 +132,17 @@ class Playback extends ChangeNotifier {
     });
     // mpv auto-selects subtitle tracks per stream; enforce the user's choice.
     player.stream.track.listen((t) {
-      if (!subtitlesOn && t.subtitle != SubtitleTrack.no()) {
+      if (!lent && !subtitlesOn && t.subtitle != SubtitleTrack.no()) {
         player.setSubtitleTrack(SubtitleTrack.no());
       }
     });
-    player.stream.error.listen((e) => _streamDied('The stream stopped ($e).'));
+    player.stream.error.listen((e) {
+      if (!lent) _streamDied('The stream stopped ($e).');
+    });
     // A live stream only "ends" when the server stopped it (channel changed
     // elsewhere, server restarted): ask for it again.
     player.stream.completed.listen((done) {
-      if (done) _streamDied('The stream ended.');
+      if (done && !lent) _streamDied('The stream ended.');
     });
   }
 
@@ -124,6 +158,10 @@ class Playback extends ChangeNotifier {
   }
 
   void play(Channel ch, List<Channel> within) {
+    if (lent) {
+      _afterLend = (ch, within);
+      return;
+    }
     list = within;
     if (current?.id == ch.id && error == null) {
       notifyListeners();
@@ -161,6 +199,7 @@ class Playback extends ChangeNotifier {
 
   /// Back in the app: start the channel that was playing.
   void wake() {
+    if (lent) return;
     final c = _suspended;
     _suspended = null;
     if (c != null && current == null) play(c, list);
@@ -208,8 +247,8 @@ class Playback extends ChangeNotifier {
       if (res.statusCode == 200) {
         current = ch;
         error = null;
-        await player.open(Media(ServerApi.url(body['url'] as String).toString(),
-            httpHeaders: ServerApi.headers));
+        await player.open(
+            Media(ServerApi.url(body['url'] as String).toString(), httpHeaders: ServerApi.headers));
         if (!subtitlesOn) unawaited(player.setSubtitleTrack(SubtitleTrack.no()));
         notifyListeners();
         return;

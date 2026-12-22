@@ -10,7 +10,6 @@ import '../app_state.dart';
 import '../models.dart';
 import '../playback.dart';
 import 'shell.dart';
-import 'sidebar.dart';
 import 'tv_widgets.dart';
 
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -134,16 +133,12 @@ class _GuideScreenState extends State<GuideScreen> {
 
   void _moveTime(int dir) {
     final list = _channels;
-    if (list.isEmpty) {
-      if (dir < 0) _openMenu();
-      return;
-    }
+    if (list.isEmpty) return;
     final l = _progs(list[_row]);
     final cur = _at(l, _cursor);
-    // Nothing to browse before what's on now: Left opens the sidebar instead.
+    // Nothing to browse before what's on now.
     if (dir < 0 &&
         ((cur != null && cur.isLiveAt(_now)) || (cur == null && !_cursor.isAfter(_now)))) {
-      _openMenu();
       return;
     }
     Programme? target;
@@ -168,11 +163,8 @@ class _GuideScreenState extends State<GuideScreen> {
             : _floor30(_cursor.subtract(const Duration(minutes: 1))));
     if (next.isBefore(_earliest)) next = _earliest;
     if (next.isAfter(_latest)) return;
-    // Can't go any further back: Left opens the sidebar.
-    if (dir < 0 && !next.isBefore(_cursor) && target == null) {
-      _openMenu();
-      return;
-    }
+    // Can't go any further back.
+    if (dir < 0 && !next.isBefore(_cursor) && target == null) return;
 
     var view = _viewStart;
     final viewEnd = view.add(_span);
@@ -334,6 +326,8 @@ class _GuideScreenState extends State<GuideScreen> {
       if (active) f();
     }
 
+    // Up from the first channel: on to the buttons above, then the tabs.
+    if (k == LogicalKeyboardKey.arrowUp && _row == 0) return KeyEventResult.ignored;
     if (k == LogicalKeyboardKey.arrowUp) {
       run(() => _moveRow(-1));
     } else if (k == LogicalKeyboardKey.arrowDown) {
@@ -395,7 +389,7 @@ class _GuideScreenState extends State<GuideScreen> {
         child: app.loading
             ? const CircularProgressIndicator()
             : Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.error_outline, size: 48, color: Colors.redAccent),
+                const Icon(Icons.error_outline, size: 48, color: Ui.live),
                 const SizedBox(height: 12),
                 Text(app.error ?? 'Nothing loaded.',
                     textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
@@ -432,7 +426,7 @@ class _GuideScreenState extends State<GuideScreen> {
       } else {
         // A third of the window height at 16:9, but never so wide that the
         // programme details beside it lose more than ~40% of the row.
-        final contentW = screen.width - pad.horizontal - AppSidebar.railW - 16;
+        final contentW = screen.width - pad.horizontal; // the tabs are above, not beside
         final previewH =
             math.max(90.0, math.min(screen.height * _previewShare, contentW * 0.6 * 9 / 16));
         body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -531,7 +525,7 @@ class _GuideScreenState extends State<GuideScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.signal_wifi_bad, size: 32, color: Colors.redAccent),
+                      const Icon(Icons.signal_wifi_bad, size: 32, color: Ui.live),
                       const SizedBox(height: 6),
                       Text(pb.error!,
                           maxLines: 3,
@@ -551,9 +545,9 @@ class _GuideScreenState extends State<GuideScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     decoration: BoxDecoration(
-                        color: const Color(0xE6161B22),
+                        color: const Color(0xF00F131B),
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFD29922))),
+                        border: Border.all(color: Ui.warn)),
                     child: Text(pb.notice!,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -635,7 +629,6 @@ class _GuideScreenState extends State<GuideScreen> {
               style: const TextStyle(color: muted)),
           const SizedBox(width: 20),
         ],
-        Text(hm(_now), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
       ]),
       const SizedBox(height: 8),
       Text(p?.title.isNotEmpty == true ? p!.title : ch.name,
@@ -662,7 +655,7 @@ class _GuideScreenState extends State<GuideScreen> {
       ] else ...[
         if (app.guideError != null)
           Text('Guide could not be loaded: ${app.guideError}',
-              style: const TextStyle(color: Colors.redAccent)),
+              style: const TextStyle(color: Ui.live)),
         const Spacer(),
       ],
       if (pointerUi) ...[
@@ -739,7 +732,7 @@ class _GuideScreenState extends State<GuideScreen> {
   Widget _liveBadge({bool small = false}) => Container(
         margin: EdgeInsets.only(right: small ? 6 : 10),
         padding: EdgeInsets.symmetric(horizontal: small ? 4 : 6, vertical: 1),
-        decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(4)),
+        decoration: BoxDecoration(color: Ui.live, borderRadius: BorderRadius.circular(5)),
         child:
             Text('LIVE', style: TextStyle(fontSize: small ? 10 : 12, fontWeight: FontWeight.w800)),
       );
@@ -827,7 +820,7 @@ class _GuideScreenState extends State<GuideScreen> {
           top: 0,
           bottom: 0,
           width: 2,
-          child: const IgnorePointer(child: ColoredBox(color: Colors.redAccent)),
+          child: const IgnorePointer(child: ColoredBox(color: Ui.live)),
         ),
     ]);
   }
@@ -862,11 +855,14 @@ class _GuideScreenState extends State<GuideScreen> {
         padding: EdgeInsets.symmetric(horizontal: _compact ? 4 : 10),
         decoration: BoxDecoration(
           color: selRow
-              ? const Color(0x332EC4B6)
+              ? Ui.raised
               : chanHover
-                  ? const Color(0x1F2EC4B6)
-                  : surface,
-          borderRadius: BorderRadius.circular(6),
+                  ? const Color(0xFF1A202B)
+                  : Ui.panel,
+          borderRadius: BorderRadius.circular(Ui.rSm + 2),
+          border: Border(
+            left: BorderSide(color: selRow ? Ui.accent : Colors.transparent, width: 3),
+          ),
         ),
         child: _compact
             ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -925,14 +921,15 @@ class _GuideScreenState extends State<GuideScreen> {
           padding: EdgeInsets.symmetric(horizontal: _compact ? 6 : 10),
           decoration: BoxDecoration(
             color: focused
-                ? const Color(0xFF1C6E66)
+                ? Ui.text
                 : hovered
-                    ? const Color(0xFF263241)
+                    ? const Color(0xFF242B3A)
                     : live
-                        ? const Color(0xFF1E2630)
-                        : surface,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: focused ? accent : Colors.transparent, width: 2),
+                        ? Ui.raised
+                        : Ui.surface,
+            borderRadius: BorderRadius.circular(Ui.rSm + 2),
+            boxShadow:
+                focused ? const [BoxShadow(color: Color(0x40FFFFFF), blurRadius: 16)] : const [],
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -944,12 +941,13 @@ class _GuideScreenState extends State<GuideScreen> {
                   style: TextStyle(
                       fontSize: _compact ? 13 : 15,
                       fontWeight: focused ? FontWeight.w700 : FontWeight.w500,
-                      color: focused ? Colors.white : const Color(0xFFE6EDF3))),
+                      color: focused ? Ui.bg : (live ? Ui.text : const Color(0xFFD5DAE3)))),
               if (p != null && width > 110)
                 Text('${hm(p.start)} – ${hm(p.end)}',
                     maxLines: 1,
                     overflow: TextOverflow.clip,
-                    style: const TextStyle(color: muted, fontSize: 12)),
+                    style: TextStyle(
+                        color: focused ? const Color(0xFF4B5363) : Ui.faint, fontSize: 12)),
             ],
           ),
         ),

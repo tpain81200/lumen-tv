@@ -29,23 +29,51 @@ class WatchFailed extends WatchResult {
 /// Starts the converter for one channel. Swappable so tests don't need ffmpeg.
 typedef StartProcess = Future<Process> Function(Channel channel, Directory dir);
 
+/// One provider stream: a live channel (converted to HLS and shared by
+/// everyone on that channel), or a movie/episode for one viewer, either
+/// passed straight through ([proxyUrl], for the apps, which can seek in the
+/// file themselves) or converted to HLS from a start time (for browsers).
 class StreamSession {
   final String id;
   final Channel channel;
   final Directory dir;
-  final Process process;
+  final Process? process;
+
+  /// Movies and episodes: never shared, and kept while their viewer pings.
+  final bool vod;
+
+  /// Pass-through sessions: the provider address the app's requests go to.
+  final String? proxyUrl;
+
   final Map<String, DateTime> viewers = {};
   final List<String> _errTail = [];
+
+  /// Cleanup to run when the session stops (closes pass-through connections).
+  final List<void Function()> onStop = [];
   bool ended = false;
+
+  /// A movie's converter finished the whole file (the segments stay).
+  bool complete = false;
+
+  /// Browser movies: the newest segment the viewer fetched, and whether the
+  /// converter is paused for being too far ahead of it.
+  int lastSegment = -1;
+  bool paused = false;
   DateTime lastViewerAt = DateTime.now();
 
-  StreamSession(this.id, this.channel, this.dir, this.process) {
-    process.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+  StreamSession(this.id, this.channel, this.dir, this.process, {this.vod = false, this.proxyUrl}) {
+    final p = process;
+    if (p == null) return;
+    p.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
       _errTail.add(redactUrls(line, channel.url));
       if (_errTail.length > 8) _errTail.removeAt(0);
     });
-    process.stdout.drain<void>();
-    process.exitCode.then((code) {
+    p.stdout.drain<void>();
+    p.exitCode.then((code) {
+      if (vod && code == 0) {
+        complete = true;
+        return;
+      }
       ended = true;
       log('stream ${channel.name} ended (exit $code)${_errTail.isEmpty ? '' : ': ${_errTail.last}'}');
     });
@@ -56,6 +84,7 @@ class StreamSession {
   File get playlist => File('${dir.path}/index.m3u8');
 
   Future<bool> playlistReady() async {
+    if (proxyUrl != null) return true;
     if (!await playlist.exists()) return false;
     final text = await playlist.readAsString();
     return text.contains('.ts');
@@ -81,11 +110,15 @@ class StreamManager {
     required this.start,
     this.viewerTimeout = const Duration(seconds: 25),
     this.readyTimeout = const Duration(seconds: 25),
+    this.maxAhead = 30,
     DateTime Function()? clock,
   }) : now = clock ?? DateTime.now;
 
+  Timer? _pacer;
+
   void startSweeper() {
     _sweeper ??= Timer.periodic(const Duration(seconds: 5), (_) => sweep());
+    _pacer ??= Timer.periodic(const Duration(seconds: 2), (_) => pace());
   }
 
   Future<T> _locked<T>(Future<T> Function() f) {
@@ -113,7 +146,7 @@ class StreamManager {
         final s = current;
         if (s != null && !s.ended) {
           _prune(s);
-          if (s.channel.id == ch.id) {
+          if (s.channel.id == ch.id && !s.vod) {
             s.viewers[clientId] = now();
             return _waitReady(s);
           }
@@ -123,6 +156,97 @@ class StreamManager {
         await _stop();
         return _start(ch, clientId);
       });
+
+  /// A movie or episode for [clientId] alone. [start] converts it (browsers,
+  /// from a start time); without it the app's requests are passed straight
+  /// to the provider. Refused while someone else is watching something.
+  Future<WatchResult> watchVod(Channel item, String clientId, {StartProcess? start}) =>
+      _locked(() async {
+        final s = current;
+        if (s != null && !s.ended) {
+          _prune(s);
+          final others = s.viewers.keys.where((k) => k != clientId).length;
+          if (others > 0) return WatchBusy(s.channel, others);
+        }
+        await _stop();
+        final id = _randomId();
+        final dir = Directory('$hlsRoot/$id');
+        if (start == null) {
+          final v = StreamSession(id, item, dir, null, vod: true, proxyUrl: item.url);
+          v.viewers[clientId] = now();
+          current = v;
+          log('playing ${item.name}');
+          return WatchOk(id);
+        }
+        await dir.create(recursive: true);
+        final Process proc;
+        try {
+          proc = await start(item, dir);
+        } catch (e) {
+          await _deleteDir(dir);
+          return WatchFailed('Could not start: $e');
+        }
+        final v = StreamSession(id, item, dir, proc, vod: true);
+        v.viewers[clientId] = now();
+        current = v;
+        log('playing ${item.name} (converted)');
+        final r = await _waitReady(v);
+        if (r is WatchFailed) await _stop();
+        return r;
+      });
+
+  /// Keeps [clientId] counted as watching whatever is on (movie players
+  /// ping while open, paused or not). False if they aren't on it any more.
+  bool ping(String clientId) {
+    final s = current;
+    if (s == null || s.ended || !s.viewers.containsKey(clientId)) return false;
+    s.viewers[clientId] = now();
+    s.lastViewerAt = now();
+    return true;
+  }
+
+  /// A browser fetched segment [n] of a converted movie.
+  void segmentServed(String sessionId, int n) {
+    final s = current;
+    if (s != null && s.id == sessionId && n > s.lastSegment) s.lastSegment = n;
+  }
+
+  /// Converted movies: ffmpeg reads much faster than anyone watches. Delete
+  /// what has been watched and pause ffmpeg when it is a few minutes ahead,
+  /// so the stream never fills the server's memory.
+  Future<void> pace() async {
+    final s = current;
+    final p = s?.process;
+    if (s == null || p == null || !s.vod || s.ended) return;
+    var newest = -1;
+    try {
+      await for (final e in s.dir.list()) {
+        final m = _segRe.firstMatch(e.uri.pathSegments.last);
+        if (m == null) continue;
+        final n = int.parse(m.group(1)!);
+        if (n > newest) newest = n;
+        if (n < s.lastSegment - 6) {
+          try {
+            await e.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {
+      return;
+    }
+    if (s.complete) return;
+    final ahead = newest - (s.lastSegment < 0 ? 0 : s.lastSegment);
+    if (!s.paused && ahead > maxAhead) {
+      s.paused = p.kill(ProcessSignal.sigstop);
+    } else if (s.paused && ahead < maxAhead * 2 ~/ 3) {
+      p.kill(ProcessSignal.sigcont);
+      s.paused = false;
+    }
+  }
+
+  /// Segments a converted movie may run ahead of its viewer (6 s each).
+  final int maxAhead;
+  static final _segRe = RegExp(r'^seg_(\d{6})\.ts$');
 
   /// Marks [clientId] as still watching (called on every playlist fetch).
   bool touch(String sessionId, String clientId) {
@@ -149,7 +273,11 @@ class StreamManager {
     final s = current;
     if (s == null || s.ended) return null;
     _prune(s);
-    return {'channelId': s.channel.id, 'viewers': s.viewers.length};
+    return {
+      'channelId': s.channel.id,
+      'viewers': s.viewers.length,
+      if (s.vod) 'title': s.channel.name,
+    };
   }
 
   Future<WatchResult> _start(Channel ch, String clientId) async {
@@ -186,10 +314,17 @@ class StreamManager {
     final s = current;
     if (s == null) return;
     current = null;
-    if (!s.ended) {
-      s.process.kill(ProcessSignal.sigterm);
-      await s.process.exitCode.timeout(const Duration(seconds: 5), onTimeout: () {
-        s.process.kill(ProcessSignal.sigkill);
+    for (final f in s.onStop) {
+      try {
+        f();
+      } catch (_) {}
+    }
+    final p = s.process;
+    if (p != null && !s.ended && !s.complete) {
+      if (s.paused) p.kill(ProcessSignal.sigcont);
+      p.kill(ProcessSignal.sigterm);
+      await p.exitCode.timeout(const Duration(seconds: 5), onTimeout: () {
+        p.kill(ProcessSignal.sigkill);
         return -9;
       });
     }
@@ -201,12 +336,16 @@ class StreamManager {
   /// at once instead of holding the queue for up to [readyTimeout].
   Future<void> stopAll() {
     final s = current;
-    if (s != null && !s.ended) s.process.kill(ProcessSignal.sigterm);
+    if (s != null && !s.ended && !s.complete) {
+      if (s.paused) s.process?.kill(ProcessSignal.sigcont);
+      s.process?.kill(ProcessSignal.sigterm);
+    }
     return _locked(_stop);
   }
 
   Future<void> shutdown() async {
     _sweeper?.cancel();
+    _pacer?.cancel();
     await _locked(_stop);
   }
 
@@ -247,6 +386,28 @@ StartProcess ffmpegStarter(String ffmpeg) => (Channel ch, Directory dir) {
         '${dir.path}/index.m3u8',
       ]);
     };
+
+/// Browsers: a movie or episode from [startSecs], video as-is, audio to AAC,
+/// written as one growing HLS playlist (see [StreamManager.pace]).
+StartProcess ffmpegVodStarter(String ffmpeg, int startSecs) => (Channel item, Directory dir) =>
+    Process.start(ffmpeg, [
+      '-hide_banner', '-loglevel', 'error', '-nostdin',
+      '-user_agent', userAgent,
+      '-reconnect', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '5',
+      if (startSecs > 0) ...['-ss', '$startSecs'],
+      '-i', item.url,
+      '-map', '0:v:0?', '-map', '0:a:0?',
+      '-c:v', 'copy',
+      '-c:a', 'aac', '-b:a', '192k', '-ac', '2',
+      '-sn', '-dn',
+      '-f', 'hls',
+      '-hls_time', '6',
+      '-hls_list_size', '0',
+      '-hls_playlist_type', 'event',
+      '-hls_flags', 'temp_file',
+      '-hls_segment_filename', '${dir.path}/seg_%06d.ts',
+      '${dir.path}/index.m3u8',
+    ]);
 
 final _urlRe = RegExp(r'[a-zA-Z][a-zA-Z0-9+.-]*://\S+');
 

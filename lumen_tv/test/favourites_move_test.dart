@@ -65,13 +65,11 @@ void main() {
     }
 
     await settle();
-    // Open the channel list from the menu (the app starts on the guide).
+    // Open Live (the channel list) from the tabs (the app starts on Home).
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle();
-    for (var i = 0; i < 2; i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await settle();
-    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle();
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await settle();
     final first = find.text('Chan 1');
@@ -102,6 +100,6 @@ void main() {
     expect(order(s), ['Chan 2', 'Chan 3', 'Chan 1'], reason: 'Up just moves the selection now');
 
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 5));
   });
 }

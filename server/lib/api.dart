@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lumen_core/models.dart';
+import 'package:lumen_core/sources/net.dart';
+import 'package:lumen_core/vod.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_static/shelf_static.dart';
 
@@ -11,6 +13,9 @@ import 'catalog.dart';
 import 'prefs.dart';
 import 'services.dart';
 import 'streams.dart';
+import 'vod.dart';
+
+part 'vod_api.dart';
 
 final _idRe = RegExp(r'^[A-Za-z0-9_.:\-]{1,200}$');
 final _hexRe = RegExp(r'^[0-9a-f]{32}$');
@@ -57,6 +62,7 @@ class Api {
   PrefsStore get prefs => services.prefs;
   final bool requireMullvad;
   final String webDir;
+  final String ffmpeg;
 
   Api({
     required this.auth,
@@ -65,6 +71,7 @@ class Api {
     required this.vpn,
     required this.requireMullvad,
     required this.webDir,
+    this.ffmpeg = 'ffmpeg',
   });
 
   Handler get handler {
@@ -79,6 +86,7 @@ class Api {
         if (path == 'healthz') return Response.ok('ok');
         if (path.startsWith('api/')) return await _api(r, path.substring(4));
         if (path.startsWith('hls/')) return await _hls(r, path.substring(4));
+        if (path.startsWith('media/')) return await _media(r, path.substring(6));
         var res = await static(r);
         // Page addresses (/channels, /search, /watch…) are handled by the app
         // itself: answer them with the app so reloads and bookmarks work.
@@ -209,6 +217,7 @@ class Api {
         return _json({'ok': true});
     }
     if (r.method == 'GET' && path.startsWith('logo/')) return _logo(path.substring(5));
+    if (path.startsWith('vod/')) return _vod(r, path.substring(4));
     return _json({'error': 'not found'}, status: 404);
   }
 
@@ -221,6 +230,7 @@ class Api {
         'guideError': catalog.guideError,
         'stream': streams.status(),
         'source': services.activeId,
+        'vod': services.vod != null,
         'sources': services.list,
       };
 
@@ -297,7 +307,8 @@ class Api {
     return switch (res) {
       WatchOk(:final sessionId) => _json({'url': '/hls/$sessionId/$cid/index.m3u8', 'channelId': ch.id}),
       WatchBusy(:final channel, :final viewers) => _json(
-          {'busy': true, 'channelId': channel.id, 'viewers': viewers}, status: 409),
+          {'busy': true, 'channelId': channel.id, 'title': channel.name, 'viewers': viewers},
+          status: 409),
       WatchFailed(:final message) => _json({'error': message}, status: 502),
     };
   }
@@ -328,7 +339,11 @@ class Api {
     // probing signal the way repeated 404s are.
     if (dir == null) return Response(410, body: 'stream ended');
     final isPlaylist = parts[2] == 'index.m3u8';
-    if (isPlaylist) streams.touch(parts[0], parts[1]);
+    if (isPlaylist) {
+      streams.touch(parts[0], parts[1]);
+    } else {
+      streams.segmentServed(parts[0], int.parse(parts[2].substring(4, 10)));
+    }
     final f = File('${dir.path}/${parts[2]}');
     if (!await f.exists()) return Response(410, body: 'segment expired');
     return Response.ok(

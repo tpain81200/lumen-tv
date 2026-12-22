@@ -9,13 +9,15 @@ import '../app_state.dart';
 import 'group_picker.dart';
 import 'service_picker.dart';
 import 'sidebar.dart';
+import 'top_bar.dart';
 import 'tv_widgets.dart';
 
 /// Page indexes in the shell (also the order of the routes in router.dart).
-const guidePage = 0, channelsPage = 1, searchPage = 2;
+const homePage = 0, guidePage = 1, channelsPage = 2, searchPage = 3, moviesPage = 4, seriesPage = 5;
 
 /// What the pages need from the shell around them.
 class ShellScope extends InheritedWidget {
+  /// Puts the remote on the tabs along the top.
   final VoidCallback openMenu;
   final ValueChanged<int> goPage;
   final Future<void> Function() pickGroup;
@@ -23,12 +25,16 @@ class ShellScope extends InheritedWidget {
   /// The remote's Back button (see _AppShellState._onBack).
   final VoidCallback back;
 
+  /// Whether the remote is on the tabs (not in the page).
+  final bool Function() tabsFocused;
+
   const ShellScope({
     super.key,
     required this.back,
     required this.openMenu,
     required this.goPage,
     required this.pickGroup,
+    required this.tabsFocused,
     required super.child,
   });
 
@@ -39,10 +45,13 @@ class ShellScope extends InheritedWidget {
   bool updateShouldNotify(ShellScope old) => false;
 }
 
-/// The app frame: the sidebar (or the phone's bottom bar) is built once and
-/// stays; the guide, channel list and search live side by side and switch
-/// instantly, each keeping its scroll position and selection. Only the visible
-/// page has tickers running, so its video surface is the one that plays.
+/// The app frame: tabs along the top (the phone's bottom bar instead), and
+/// the pages beneath, side by side so switching is instant and each keeps its
+/// place. Only the visible page has tickers running, so its video plays.
+///
+/// Remote: Up from the top of a page goes to the tabs; Left/Right move along
+/// them, OK opens one, Down returns to the page where you were. Back from a
+/// page goes to the tabs; Back on the tabs returns to what's playing.
 class AppShell extends StatefulWidget {
   final StatefulNavigationShell shell;
   final List<Widget> children;
@@ -54,21 +63,59 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  final _menuOpen = ValueNotifier(false);
-  final _menuFirst = FocusNode(debugLabel: 'menu-first');
+  final _bar = FocusNode(debugLabel: 'top-bar', canRequestFocus: false, skipTraversal: true);
+  final _pages = FocusNode(debugLabel: 'pages', canRequestFocus: false, skipTraversal: true);
+  final _barKey = GlobalKey<TopBarState>();
+  final Map<int, FocusNode> _lastInPage = {};
 
   int get _index => widget.shell.currentIndex;
 
   @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_track);
+  }
+
+  @override
   void dispose() {
-    _menuOpen.dispose();
-    _menuFirst.dispose();
+    FocusManager.instance.removeListener(_track);
+    _bar.dispose();
+    _pages.dispose();
     super.dispose();
   }
 
-  void _openMenu() => _menuFirst.requestFocus();
+  /// Remembers where the remote was in each page, for Down from the tabs.
+  void _track() {
+    final f = FocusManager.instance.primaryFocus;
+    if (f != null && _pages.hasFocus && !_bar.hasFocus) _lastInPage[_index] = f;
+  }
 
-  void _goPage(int i) => widget.shell.goBranch(i, initialLocation: i == _index);
+  bool _tabsFocused() => _bar.hasFocus;
+
+  void _focusTabs() => _barKey.currentState?.focusCurrent();
+
+  /// Into the page: where the remote last was, or its first item.
+  void _enterPage() {
+    final last = _lastInPage[_index];
+    if (last != null && last.context != null && last.canRequestFocus) {
+      last.requestFocus();
+      return;
+    }
+    _pages.traversalDescendants
+        .where((n) => n.canRequestFocus && n.context != null)
+        .firstOrNull
+        ?.requestFocus();
+  }
+
+  void _goPage(int i) {
+    final same = i == _index;
+    widget.shell.goBranch(i, initialLocation: same);
+    // A page puts the remote on itself when it appears; if it's the page
+    // already showing (or doesn't), do it here.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _bar.hasFocus) _enterPage();
+    });
+  }
 
   Future<void> _pickGroup() async {
     final picked = await showGroupPicker(context);
@@ -83,54 +130,157 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  /// TV remote Back: close the menu if it's open; otherwise return to the
-  /// show that's playing (full screen); with nothing playing, open the menu.
   void _onBack() {
     final app = AppScope.read(context);
-    if (_menuOpen.value) {
-      FocusManager.instance.primaryFocus?.focusInDirection(TraversalDirection.right);
+    if (!_bar.hasFocus && !isCompact(context)) {
+      _focusTabs();
     } else if (app.playback.current != null) {
       context.push('/watch');
-    } else {
-      _openMenu();
     }
+  }
+
+  /// Up with nothing further up in the page: the tabs. Escape: Back.
+  KeyEventResult _onPageKey(FocusNode node, KeyEvent e) {
+    // Back on a computer keyboard (the TV's Back key comes as a pop instead).
+    if (e.logicalKey == LogicalKeyboardKey.escape || e.logicalKey == LogicalKeyboardKey.goBack) {
+      if (e is KeyDownEvent) _onBack();
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey != LogicalKeyboardKey.arrowUp || isCompact(context) || e is KeyUpEvent) {
+      return KeyEventResult.ignored;
+    }
+    final f = FocusManager.instance.primaryFocus;
+    if (f != null && f.focusInDirection(TraversalDirection.up)) return KeyEventResult.handled;
+    if (e is KeyDownEvent) _focusTabs();
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _settings() async {
+    final app = AppScope.read(context);
+    final group = app.categories.where((c) => c.id == app.selectedCategory).firstOrNull?.name ??
+        'All channels';
+    Widget item(IconData icon, String label, VoidCallback onTap,
+            {bool autofocus = false, String? sub}) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: FocusTile(
+            autofocus: autofocus,
+            onSelect: onTap,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(children: [
+              Icon(icon, size: 22, color: Ui.dim),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, style: Ui.label),
+                  if (sub != null)
+                    Text(sub, style: Ui.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ]),
+              ),
+            ]),
+          ),
+        );
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close',
+      barrierColor: const Color(0x80000000),
+      transitionDuration: Ui.medium,
+      transitionBuilder: (c, a, _, child) => SlideTransition(
+        position: Tween(begin: const Offset(0.12, 0), end: Offset.zero)
+            .animate(CurvedAnimation(parent: a, curve: Ui.ease)),
+        child: FadeTransition(opacity: a, child: child),
+      ),
+      pageBuilder: (c, _, __) {
+        void then(VoidCallback f) {
+          Navigator.pop(c);
+          f();
+        }
+
+        return Align(
+          alignment: Alignment.topRight,
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: 400,
+              margin: const EdgeInsets.fromLTRB(16, 72, 24, 16),
+              padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
+              decoration: BoxDecoration(
+                color: Ui.panel,
+                borderRadius: BorderRadius.circular(Ui.rXl),
+                border: Border.all(color: Ui.line),
+                boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 40)],
+              ),
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(10, 0, 10, 8),
+                      child: Text('Settings', style: Ui.heading),
+                    ),
+                    item(Icons.filter_list_rounded, 'Channel group', () => then(_pickGroup),
+                        autofocus: true, sub: group),
+                    if (app.serviceId != null)
+                      item(Icons.live_tv_rounded, 'TV service',
+                          () => then(() => showServicePicker(context)),
+                          sub: app.serviceName),
+                    item(Icons.refresh_rounded, 'Reload playlist', () => then(app.reload)),
+                    const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6), child: Divider(height: 1)),
+                    const VpnBadge(open: true),
+                    item(Icons.logout_rounded, 'Sign out', () => then(app.signOut)),
+                    if (!kIsWeb)
+                      item(Icons.power_settings_new_rounded, 'Exit', () => then(_exitApp)),
+                  ]),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _more() {
     final app = AppScope.read(context);
+    void go(BuildContext sheet, VoidCallback f) {
+      Navigator.pop(sheet);
+      f();
+    }
+
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: surface,
       showDragHandle: true,
       builder: (sheet) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const VpnBadge(open: true),
+          if (app.vod != null)
+            ListTile(
+              leading: const Icon(Icons.search_rounded),
+              title: const Text('Search'),
+              onTap: () => go(sheet, () => _goPage(searchPage)),
+            ),
+          ListTile(
+            leading: const Icon(Icons.filter_list_rounded),
+            title: const Text('Channel group'),
+            onTap: () => go(sheet, _pickGroup),
+          ),
           if (app.serviceId != null)
             ListTile(
-              leading: const Icon(Icons.live_tv),
+              leading: const Icon(Icons.live_tv_rounded),
               title: const Text('TV service'),
               subtitle: Text(app.serviceName),
-              onTap: () {
-                Navigator.pop(sheet);
-                showServicePicker(context);
-              },
+              onTap: () => go(sheet, () => showServicePicker(context)),
             ),
           ListTile(
-            leading: const Icon(Icons.refresh),
+            leading: const Icon(Icons.refresh_rounded),
             title: const Text('Reload playlist'),
-            onTap: () {
-              Navigator.pop(sheet);
-              app.reload();
-            },
+            onTap: () => go(sheet, app.reload),
           ),
           ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('Sign out'),
-              onTap: () {
-                Navigator.pop(sheet);
-                app.signOut();
-              },
-            ),
+            leading: const Icon(Icons.logout_rounded),
+            title: const Text('Sign out'),
+            onTap: () => go(sheet, app.signOut),
+          ),
           const SizedBox(height: 8),
         ]),
       ),
@@ -141,32 +291,62 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final compact = isCompact(context);
-
     final pages = ShellScope(
       back: _onBack,
-      openMenu: _openMenu,
+      openMenu: _focusTabs,
       goPage: _goPage,
       pickGroup: _pickGroup,
+      tabsFocused: _tabsFocused,
       child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
+        focusNode: _pages,
         onKeyEvent: _onPageKey,
         child: _pageStack(),
       ),
     );
-    return _frame(context, app, compact, pages);
-  }
-
-  /// Left with nowhere further left to go opens the menu, on every page.
-  KeyEventResult _onPageKey(FocusNode node, KeyEvent e) {
-    if (e.logicalKey != LogicalKeyboardKey.arrowLeft || isCompact(context)) {
-      return KeyEventResult.ignored;
+    final Widget body;
+    if (compact) {
+      body = pages;
+    } else {
+      body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TopBar(
+          key: _barKey,
+          scope: _bar,
+          current: _index,
+          tabs: [
+            const TopTab(homePage, 'Home'),
+            const TopTab(channelsPage, 'Live'),
+            const TopTab(guidePage, 'Guide'),
+            if (app.vod != null) ...[
+              const TopTab(moviesPage, 'Movies'),
+              const TopTab(seriesPage, 'Series'),
+            ],
+            const TopTab(searchPage, 'Search', icon: Icons.search_rounded),
+          ],
+          onPage: _goPage,
+          onDown: _enterPage,
+          onSettings: _settings,
+          onBack: _onBack,
+        ),
+        const SizedBox(height: 10),
+        Expanded(child: pages),
+      ]);
     }
-    if (e is KeyUpEvent) return KeyEventResult.ignored;
-    final f = FocusManager.instance.primaryFocus;
-    if (f != null && f.focusInDirection(TraversalDirection.left)) return KeyEventResult.handled;
-    if (e is KeyDownEvent) _openMenu();
-    return KeyEventResult.handled;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: Scaffold(
+        backgroundColor: background,
+        bottomNavigationBar: compact
+            ? CompactNav(currentIndex: _index, onPage: _goPage, onMore: _more, vod: app.vod != null)
+            : null,
+        body: SafeArea(
+          bottom: false,
+          child: Padding(padding: screenPadding(context), child: body),
+        ),
+      ),
+    );
   }
 
   Widget _pageStack() => Stack(children: [
@@ -181,64 +361,4 @@ class _AppShellState extends State<AppShell> {
             ),
           ),
       ]);
-
-  Widget _frame(BuildContext context, AppState app, bool compact, Widget pages) {
-    final Widget body;
-    if (compact) {
-      body = pages;
-    } else {
-      final group = app.categories.where((c) => c.id == app.selectedCategory).firstOrNull?.name ??
-          'All channels';
-      final sidebar = AppSidebar(
-        open: _menuOpen,
-        items: [
-          SidebarItem(Icons.search, 'Search', () => _goPage(searchPage),
-              active: _index == searchPage, focusNode: _menuFirst),
-          SidebarItem(Icons.view_timeline, 'TV guide', () => _goPage(guidePage),
-              active: _index == guidePage),
-          SidebarItem(Icons.list, 'Channel list', () => _goPage(channelsPage),
-              active: _index == channelsPage),
-          SidebarItem(Icons.filter_list, 'Group: $group', _pickGroup),
-          if (app.serviceId != null)
-            SidebarItem(Icons.live_tv, 'Service: ${app.serviceName}',
-                () => showServicePicker(context)),
-          SidebarItem(Icons.refresh, 'Reload playlist', app.reload),
-        ],
-        status: (labels) => VpnBadge(labels: labels),
-        bottomItems: [
-          SidebarItem(Icons.logout, 'Sign out', app.signOut),
-          if (!kIsWeb) SidebarItem(Icons.power_settings_new, 'Exit', _exitApp),
-        ],
-      );
-      body = Stack(children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const SizedBox(width: AppSidebar.railW + 16),
-          Expanded(child: pages),
-        ]),
-        Positioned(left: 0, top: 0, bottom: 0, child: sidebar),
-      ]);
-    }
-
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _onBack();
-      },
-      child: Scaffold(
-        backgroundColor: background,
-        bottomNavigationBar: compact
-            ? CompactNav(
-                currentIndex: _index,
-                onPage: _goPage,
-                onGroups: _pickGroup,
-                onMore: _more,
-              )
-            : null,
-        body: SafeArea(
-          bottom: false,
-          child: Padding(padding: screenPadding(context), child: body),
-        ),
-      ),
-    );
-  }
 }

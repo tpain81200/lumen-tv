@@ -33,6 +33,7 @@ Future<void> main() async {
     vpn: vpn,
     requireMullvad: cfg.requireMullvad,
     webDir: cfg.webDir,
+    ffmpeg: cfg.ffmpeg,
   );
 
   final server = await io.serve(api.handler, InternetAddress.anyIPv4, cfg.port);
@@ -50,6 +51,7 @@ Future<void> main() async {
     sig.watch().listen((_) async {
       log('shutting down');
       await streams.shutdown();
+      await services.flush();
       await server.close(force: true);
       exit(0);
     });

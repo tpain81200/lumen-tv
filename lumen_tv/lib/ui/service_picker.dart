@@ -28,8 +28,8 @@ Future<void> showServicePicker(BuildContext context) async {
             children: [
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 18, 20, 2),
-                child: Text('TV service',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                child:
+                    Text('TV service', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -108,7 +108,8 @@ class _ServiceTile extends StatelessWidget {
         title: Text('Remove $name?'),
         content: const Text('Its login and favourites are deleted from the server.'),
         actions: [
-          TvButton(label: 'Cancel', autofocus: true, onPressed: () => Navigator.pop(context, false)),
+          TvButton(
+              label: 'Cancel', autofocus: true, onPressed: () => Navigator.pop(context, false)),
           TvButton(
               label: 'Remove',
               icon: Icons.delete_outline,

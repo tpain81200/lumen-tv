@@ -60,8 +60,8 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _kind(String label, bool direct) => Expanded(
         child: Container(
           decoration: BoxDecoration(
-            color: _direct == direct ? const Color(0x332EC4B6) : const Color(0x14FFFFFF),
-            borderRadius: BorderRadius.circular(10),
+            color: _direct == direct ? Ui.accentWash : const Color(0x0DFFFFFF),
+            borderRadius: BorderRadius.circular(Ui.rMd),
           ),
           child: FocusTile(
             selected: _direct == direct,
@@ -83,88 +83,112 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: background,
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: AutofillGroup(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Row(children: [
-                  const AppLogo(size: 36),
-                  SizedBox(width: 10),
-                  Text('Lumen TV', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
-                ]),
-                const SizedBox(height: 24),
-                if (!kIsWeb) ...[
-                  Row(children: [
-                    _kind('Lumen TV server', false),
-                    const SizedBox(width: 8),
-                    _kind('Xtream login', true),
-                  ]),
-                  const SizedBox(height: 8),
-                  Text(
-                      _direct
-                          ? 'Signs in straight to your IPTV provider. Nothing goes through '
-                              'a Lumen TV server, and favourites stay on this device.'
-                          : 'Signs in to a Lumen TV server, which fetches the channels for you.',
-                      style: const TextStyle(color: muted)),
-                  const SizedBox(height: 14),
-                  if (_direct)
-                    TvTextField(
-                      key: const ValueKey('provider'),
-                      controller: _provider,
-                      label: 'Provider server address',
-                      hint: 'http://example.com:8080',
-                      keyboardType: TextInputType.url,
-                    )
-                  else
-                    TvTextField(
-                      key: const ValueKey('server'),
-                      controller: _server,
-                      label: 'Server address',
-                      keyboardType: TextInputType.url,
-                    ),
-                  const SizedBox(height: 14),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -0.6),
+            radius: 1.1,
+            colors: [Color(0x332EC4B6), Color(0x00080B11)],
+          ),
+        ),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 460),
+              padding: const EdgeInsets.fromLTRB(32, 30, 32, 32),
+              decoration: BoxDecoration(
+                color: Ui.panel.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(Ui.rXl + 4),
+                border: Border.all(color: Ui.line),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x80000000), blurRadius: 60, offset: Offset(0, 24))
                 ],
-                TvTextField(
-                  controller: _user,
-                  label: 'Username',
-                  autofocus: true,
-                  startEditing: pointerUi,
-                  keyboardType: TextInputType.text,
-                ),
-                const SizedBox(height: 14),
-                TvTextField(
-                  controller: _pass,
-                  label: 'Password',
-                  obscure: true,
-                  startEditing: pointerUi,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: 14),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+              ),
+              child: AutofillGroup(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const Row(children: [
+                    AppLogo(size: 44),
+                    SizedBox(width: 14),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Lumen TV', style: Ui.title),
+                      Text('Sign in to start watching', style: Ui.caption),
+                    ]),
+                  ]),
+                  const SizedBox(height: 28),
+                  if (!kIsWeb) ...[
+                    Row(children: [
+                      _kind('Lumen TV server', false),
+                      const SizedBox(width: 8),
+                      _kind('Xtream login', true),
+                    ]),
+                    const SizedBox(height: 8),
+                    Text(
+                        _direct
+                            ? 'Signs in straight to your IPTV provider. Nothing goes through '
+                                'a Lumen TV server, and favourites stay on this device.'
+                            : 'Signs in to a Lumen TV server, which fetches the channels for you.',
+                        style: const TextStyle(color: muted)),
+                    const SizedBox(height: 14),
+                    if (_direct)
+                      TvTextField(
+                        key: const ValueKey('provider'),
+                        controller: _provider,
+                        label: 'Provider server address',
+                        hint: 'http://example.com:8080',
+                        keyboardType: TextInputType.url,
+                      )
+                    else
+                      TvTextField(
+                        key: const ValueKey('server'),
+                        controller: _server,
+                        label: 'Server address',
+                        keyboardType: TextInputType.url,
+                      ),
+                    const SizedBox(height: 14),
+                  ],
+                  TvTextField(
+                    controller: _user,
+                    label: 'Username',
+                    autofocus: true,
+                    startEditing: pointerUi,
+                    keyboardType: TextInputType.text,
                   ),
-                Row(children: [
-                  _busy
-                      ? const Padding(
-                          padding: EdgeInsets.all(10),
-                          child: SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(strokeWidth: 3)),
-                        )
-                      : TvButton(
-                          label: 'Sign in', icon: Icons.login, primary: true, onPressed: _submit),
-                  if (_busy && _direct)
-                    const Expanded(
-                        child: Text('Loading the channel list…', style: TextStyle(color: muted))),
+                  const SizedBox(height: 14),
+                  TvTextField(
+                    controller: _pass,
+                    label: 'Password',
+                    obscure: true,
+                    startEditing: pointerUi,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 14),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(_error!, style: const TextStyle(color: Ui.live)),
+                    ),
+                  Row(children: [
+                    _busy
+                        ? const Padding(
+                            padding: EdgeInsets.all(10),
+                            child: SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(strokeWidth: 3)),
+                          )
+                        : TvButton(
+                            label: 'Sign in',
+                            icon: Icons.arrow_forward_rounded,
+                            primary: true,
+                            onPressed: _submit),
+                    if (_busy && _direct)
+                      const Expanded(
+                          child: Text('Loading the channel list…', style: TextStyle(color: muted))),
+                  ]),
                 ]),
-              ]),
+              ),
             ),
           ),
         ),

@@ -121,6 +121,10 @@ class Playback extends ChangeNotifier {
   void setSubtitles(bool on) {}
 
   void play(Channel ch, List<Channel> within) {
+    if (lent) {
+      _afterLend = (ch, within);
+      return;
+    }
     list = within;
     if (current?.id == ch.id && error == null) {
       if (needsTap) resume();
@@ -148,6 +152,23 @@ class Playback extends ChangeNotifier {
     _leaveBeacon();
     notifyListeners();
   }
+
+  /// Movies use their own video element (see VodPlayer); nothing to lend.
+  bool lent = false;
+  void lend() {
+    stop();
+    lent = true;
+  }
+
+  void giveBack() {
+    lent = false;
+    final next = _afterLend;
+    _afterLend = null;
+    if (next != null) play(next.$1, next.$2);
+  }
+
+  (Channel, List<Channel>)? _afterLend;
+  bool get hasPending => _afterLend != null;
 
   // The browser frees the stream on page hide (see the constructor).
   void suspend() {}

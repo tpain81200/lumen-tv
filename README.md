@@ -1,7 +1,8 @@
 # Lumen TV
 
-A live TV player for IPTV services (Xtream Codes logins and M3U playlists), with
-a TV guide, favourites and channel search. It comes in two parts:
+A TV player for IPTV services (Xtream Codes logins and M3U playlists): live
+channels with a TV guide, favourites and search, plus the provider's movies
+and series. It comes in two parts:
 
 - **The Lumen TV server** (`server/`, Dart + ffmpeg, runs in Docker). It signs
   in to your IPTV services, loads the channel list and guide, and relays the
@@ -24,7 +25,20 @@ server" on the sign-in screen). Shared favourites, several services and the webs
   Favourites group, hold OK on a channel, choose **Move**, then press Up/Down
   and OK. With the server, favourites are shared by every device.
 - Pinned groups (hold OK on a group).
-- Several IPTV services on one server; switch between them from the sidebar.
+- Movies and series (Xtream logins): rows by group with a large preview of
+  whatever is selected, a page per title with seasons and episodes, Continue
+  watching, and search. The player skips with Left/Right (hold to go faster),
+  remembers where you stopped on every device, picks audio and subtitle
+  tracks (Down), and offers the next episode at the end. The apps play the
+  provider's file through the server, so seeking is instant; the website gets
+  a converted stream that restarts at the new point when you skip far ahead.
+- Home: what's on now in a large preview (the live picture when a channel is
+  playing), then favourite channels with what they're showing, Continue
+  watching, and new movies and series. Pages are tabs along the top (Home,
+  Live, Guide, Movies, Series, Search); on a TV remote, Up from a page reaches
+  the tabs and Back returns to them.
+- Several IPTV services on one server; switch between them in Settings (the
+  gear at the top right).
 - Android TV home screen: up to 12 favourites are published to Android TV's
   standard TvProvider as a "Favorite channels" preview row, with full-screen
   artwork and what's on now. Picking one opens that channel full screen.
@@ -96,8 +110,11 @@ Settings (in `.env`):
 | `LUMEN_REFRESH_HOURS` | How often to reload the channel list and guide (default 6) |
 | `LUMEN_PORT` | Port to listen on (default 8097) |
 
-Services can also be added and removed from the apps (sidebar → Service);
-those are kept in `data/`.
+Services can also be added and removed from the apps (Settings → TV service);
+those are kept in `data/`, along with where each movie and episode was left
+off (`progress-<service>.json`). Posters are cached in `cache/vodimg`
+(kept under 400 MB). Like live channels, a movie uses the one provider
+connection: while someone watches one, others can't start something else.
 
 ## 2. Build and connect the apps
 

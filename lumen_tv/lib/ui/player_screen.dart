@@ -253,9 +253,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         decoration: BoxDecoration(
-                            color: const Color(0xE6161B22),
+                            color: const Color(0xF00F131B),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFD29922))),
+                            border: Border.all(color: Ui.warn)),
                         child: Text(pb.notice!, style: const TextStyle(fontSize: 16)),
                       ),
                     ),
@@ -365,10 +365,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget _errorBox(String error) => Container(
         padding: const EdgeInsets.all(20),
         margin: const EdgeInsets.symmetric(horizontal: 80),
-        decoration:
-            BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(
+            color: const Color(0xEE0F131B),
+            borderRadius: BorderRadius.circular(Ui.rLg),
+            border: Border.all(color: Ui.lineStrong)),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.signal_wifi_bad, size: 40, color: Colors.redAccent),
+          const Icon(Icons.signal_wifi_bad, size: 40, color: Ui.live),
           const SizedBox(height: 8),
           const Text('This channel is not playing.',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
@@ -455,7 +457,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   const SizedBox(height: 6),
                   LinearProgressIndicator(
                     value: current.progressAt(now),
-                    minHeight: 4,
+                    minHeight: 5,
+                    borderRadius: BorderRadius.circular(5),
                     color: accent,
                     backgroundColor: const Color(0x33FFFFFF),
                   ),

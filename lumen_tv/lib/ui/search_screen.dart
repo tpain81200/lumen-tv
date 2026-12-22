@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../search.dart';
+import '../vod/vod_data.dart';
+import 'vod_browse_screen.dart' show openTitle;
+import 'vod_widgets.dart';
 import 'shell.dart';
 import 'tv_widgets.dart';
 
@@ -24,6 +27,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Timer? _debounce;
   List<Channel> _channels = const [];
   List<ProgrammeHit> _programmes = const [];
+  List<VodTitle> _titles = const [];
   String _query = '';
   int _token = 0;
   final _field = FocusNode(debugLabel: 'search-field');
@@ -69,17 +73,36 @@ class _SearchScreenState extends State<SearchScreen> {
         _query = q;
         _channels = const [];
         _programmes = const [];
+        _titles = const [];
       });
       return;
     }
+    final app = AppScope.read(context);
+    final vod = app.vod;
+    if (vod != null) unawaited(_searchTitles(vod, q, token));
     try {
-      final (chans, progs) = await AppScope.read(context).search(q);
+      final (chans, progs) = await app.search(q);
       if (!mounted || token != _token) return;
       setState(() {
         _query = q;
         _channels = chans;
         _programmes = progs;
       });
+    } catch (_) {}
+  }
+
+  /// Movies and series, best title matches first, alternating so neither
+  /// crowds out the other.
+  Future<void> _searchTitles(VodRepo vod, String q, int token) async {
+    try {
+      final (movies, series) = await vod.search(q);
+      if (!mounted || token != _token) return;
+      final mixed = <VodTitle>[];
+      for (var i = 0; i < movies.length || i < series.length; i++) {
+        if (i < movies.length) mixed.add(movies[i]);
+        if (i < series.length) mixed.add(series[i]);
+      }
+      setState(() => _titles = mixed);
     } catch (_) {}
   }
 
@@ -117,7 +140,9 @@ class _SearchScreenState extends State<SearchScreen> {
               focusNode: _field,
               autofocus: true,
               startEditing: true,
-              hint: 'Search channels, numbers, groups and programmes',
+              hint: app.vod != null
+                  ? 'Search channels, programmes, movies and series'
+                  : 'Search channels, numbers, groups and programmes',
               prefixIcon: const Icon(Icons.search),
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => FocusScope.of(context).focusInDirection(TraversalDirection.down),
@@ -128,10 +153,12 @@ class _SearchScreenState extends State<SearchScreen> {
         const SizedBox(height: 18),
         Expanded(
           child: _query.trim().isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
-                      'Type a channel name, a number like 101, a group like "sports",\n'
-                      'or a programme title. Small typos are fine.',
+                      app.vod != null
+                          ? 'Type a channel, a number like 101, a programme,\na movie or a series. Small typos are fine.'
+                          : 'Type a channel name, a number like 101, a group like "sports",\n'
+                              'or a programme title. Small typos are fine.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: muted, fontSize: 17)))
               : isCompact(context)
@@ -146,6 +173,12 @@ class _SearchScreenState extends State<SearchScreen> {
                         _empty(
                             app.guideLoading ? 'Guide still loading…' : 'No matching programmes'),
                       for (final h in _programmes) _programmeTile(h, now),
+                      if (app.vod != null) ...[
+                        const SizedBox(height: 12),
+                        _heading('Movies & series', _titles.length),
+                        if (_titles.isEmpty) _empty('No matching movies or series'),
+                        for (final t in _titles) _titleTile(t),
+                      ],
                     ])
                   : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Expanded(
@@ -169,6 +202,16 @@ class _SearchScreenState extends State<SearchScreen> {
                                   : 'No matching programmes'),
                         ),
                       ),
+                      if (app.vod != null) ...[
+                        const SizedBox(width: 24),
+                        Expanded(
+                          child: FocusTraversalGroup(
+                            child: _section('Movies & series', _titles.length,
+                                [for (final t in _titles) _titleTile(t)],
+                                empty: 'No matching movies or series'),
+                          ),
+                        ),
+                      ],
                     ]),
         ),
       ]),
@@ -177,8 +220,47 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _heading(String title, int count) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text('$title ($count)',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        child: Row(children: [
+          Text(title, style: Ui.heading),
+          const SizedBox(width: 8),
+          Text('$count', style: Ui.caption),
+        ]),
+      );
+
+  Widget _titleTile(VodTitle t) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: FocusTile(
+          onSelect: () => openTitle(context, t),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                width: 36,
+                height: 54,
+                child:
+                    Artwork(t.poster, cacheWidth: 80, fallback: const ColoredBox(color: Ui.raised)),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16)),
+                const SizedBox(height: 2),
+                Text([t.isSeries ? 'Series' : 'Movie', if (t.year != null) t.year!].join('  ·  '),
+                    style: Ui.caption),
+              ]),
+            ),
+            if (t.rating != null) ...[
+              const Icon(Icons.star_rounded, size: 16, color: Ui.star),
+              const SizedBox(width: 3),
+              Text(t.rating!.toStringAsFixed(1), style: Ui.caption.copyWith(color: Ui.dim)),
+            ],
+          ]),
+        ),
       );
 
   Widget _empty(String text) => Padding(
@@ -188,8 +270,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _section(String title, int count, List<Widget> tiles, {String empty = 'No matches'}) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('$title ($count)', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 8),
+      _heading(title, count),
       Expanded(
         child: tiles.isEmpty
             ? Center(child: Text(empty, style: const TextStyle(color: muted)))
@@ -258,8 +339,7 @@ class _SearchScreenState extends State<SearchScreen> {
           if (live)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration:
-                  BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(4)),
+              decoration: BoxDecoration(color: Ui.live, borderRadius: BorderRadius.circular(5)),
               child:
                   const Text('LIVE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
             ),

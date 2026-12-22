@@ -58,7 +58,8 @@ class ServerApi {
   }
 
   static Future<dynamic> get(String path, [Map<String, String>? query]) async {
-    final r = await http.get(_u(path, query), headers: headers).timeout(const Duration(seconds: 60));
+    final r =
+        await http.get(_u(path, query), headers: headers).timeout(const Duration(seconds: 60));
     if (r.statusCode == 401) throw NeedsLogin();
     if (r.statusCode != 200) throw FetchException('Server error ${r.statusCode}');
     return jsonDecode(r.body);
@@ -69,7 +70,8 @@ class ServerApi {
   static Future<bool> isSignedIn() async {
     if (!configured || (!kIsWeb && cookie == null)) return false;
     try {
-      final r = await http.get(_u('/api/me'), headers: headers).timeout(const Duration(seconds: 15));
+      final r =
+          await http.get(_u('/api/me'), headers: headers).timeout(const Duration(seconds: 15));
       return r.statusCode != 401;
     } catch (_) {
       return true;
@@ -129,8 +131,7 @@ class ServerApi {
   static Future<Map<String, dynamic>> switchSource(String id) async {
     final r = await http
         .post(_u('/api/source'),
-            headers: {...headers, 'content-type': 'application/json'},
-            body: jsonEncode({'id': id}))
+            headers: {...headers, 'content-type': 'application/json'}, body: jsonEncode({'id': id}))
         .timeout(const Duration(seconds: 30));
     if (r.statusCode == 401) throw NeedsLogin();
     if (r.statusCode != 200) throw FetchException('Server error ${r.statusCode}');
@@ -149,7 +150,8 @@ class ServerApi {
   static Future<Map<String, dynamic>> _postJson(
       String path, Map<String, String> body, Duration timeout) async {
     final r = await http
-        .post(_u(path), headers: {...headers, 'content-type': 'application/json'}, body: jsonEncode(body))
+        .post(_u(path),
+            headers: {...headers, 'content-type': 'application/json'}, body: jsonEncode(body))
         .timeout(timeout);
     if (r.statusCode == 401) throw NeedsLogin();
     final j = r.body.isEmpty ? null : jsonDecode(r.body);

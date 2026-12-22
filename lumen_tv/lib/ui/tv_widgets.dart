@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../server_api.dart';
+import 'theme.dart';
 
-const accent = Color(0xFF2EC4B6);
-const surface = Color(0xFF161B22);
-const background = Color(0xFF0D1117);
-const muted = Color(0xFF8B949E);
+export 'theme.dart';
+
+const accent = Ui.accent;
+const surface = Ui.surface;
+const background = Ui.bg;
+const muted = Ui.dim;
 
 bool isOkKey(LogicalKeyboardKey k) =>
     k == LogicalKeyboardKey.select ||
@@ -43,7 +46,10 @@ class FocusTile extends StatefulWidget {
     this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
     this.focusNode,
     this.focusOnTap = false,
+    this.radius = Ui.rMd,
   });
+
+  final double radius;
 
   @override
   State<FocusTile> createState() => _FocusTileState();
@@ -112,21 +118,23 @@ class _FocusTileState extends State<FocusTile> {
           onTap: widget.onSelect == null ? null : _onTap,
           onLongPress: widget.onLongSelect,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
+            duration: Ui.fast,
+            curve: Ui.ease,
             padding: widget.padding,
             decoration: BoxDecoration(
               color: _focused
-                  ? const Color(0x552EC4B6)
+                  ? const Color(0x2E2EC4B6)
                   : _hovered
-                      ? const Color(0x262EC4B6)
+                      ? const Color(0x0FFFFFFF)
                       : widget.selected
-                          ? const Color(0x18FFFFFF)
+                          ? const Color(0x12FFFFFF)
                           : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(widget.radius),
               border: Border.all(
-                color: _focused ? accent : Colors.transparent,
-                width: 2,
+                color: _focused ? Ui.accentBright.withValues(alpha: 0.9) : Colors.transparent,
+                width: 1.5,
               ),
+              boxShadow: _focused ? Ui.glow(0.8) : const [],
             ),
             child: widget.child,
           ),
@@ -136,12 +144,16 @@ class _FocusTileState extends State<FocusTile> {
   }
 }
 
-class TvButton extends StatelessWidget {
+/// A pill button. Focus (or hover) fills it with light: white for normal
+/// buttons, bright teal for the main action.
+class TvButton extends StatefulWidget {
   final String label;
   final IconData? icon;
   final VoidCallback? onPressed;
   final bool autofocus;
   final bool primary;
+  final FocusNode? focusNode;
+  final bool compact;
 
   const TvButton({
     super.key,
@@ -150,23 +162,92 @@ class TvButton extends StatelessWidget {
     this.onPressed,
     this.autofocus = false,
     this.primary = false,
+    this.focusNode,
+    this.compact = false,
   });
 
   @override
+  State<TvButton> createState() => _TvButtonState();
+}
+
+class _TvButtonState extends State<TvButton> {
+  bool _focused = false;
+  bool _hovered = false;
+  bool _down = false;
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    if (!isOkKey(e.logicalKey)) return KeyEventResult.ignored;
+    if (e is KeyDownEvent) setState(() => _down = true);
+    if (e is KeyUpEvent) {
+      if (_down) widget.onPressed?.call();
+      if (mounted) setState(() => _down = false);
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: primary ? const Color(0x332EC4B6) : const Color(0x14FFFFFF),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: FocusTile(
-        autofocus: autofocus,
-        onSelect: onPressed,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: 20), const SizedBox(width: 8)],
-          Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        ]),
+    final lit = _focused || _hovered;
+    final Color bg, fg;
+    if (widget.primary) {
+      bg = lit ? Ui.accentBright : Ui.accent;
+      fg = Ui.onAccent;
+    } else {
+      bg = lit ? Ui.text : const Color(0x1AFFFFFF);
+      fg = lit ? Ui.bg : Ui.text;
+    }
+    final pad = widget.compact
+        ? const EdgeInsets.symmetric(horizontal: 14, vertical: 8)
+        : const EdgeInsets.symmetric(horizontal: 22, vertical: 12);
+    return Focus(
+      focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
+      onKeyEvent: _onKey,
+      onFocusChange: (f) => setState(() => _focused = f),
+      child: MouseRegion(
+        cursor: widget.onPressed == null ? MouseCursor.defer : SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onPressed,
+          child: AnimatedScale(
+            scale: _down ? 0.96 : (_focused ? 1.04 : 1),
+            duration: Ui.fast,
+            curve: Ui.ease,
+            child: AnimatedContainer(
+              duration: Ui.fast,
+              curve: Ui.ease,
+              padding: pad,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: _focused
+                    ? [
+                        BoxShadow(
+                            color:
+                                (widget.primary ? Ui.accent : Colors.white).withValues(alpha: 0.28),
+                            blurRadius: 20),
+                      ]
+                    : const [],
+              ),
+              child: DefaultTextStyle.merge(
+                style: TextStyle(color: fg),
+                child: IconTheme.merge(
+                  data: IconThemeData(color: fg, size: widget.compact ? 18 : 22),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (widget.icon != null) ...[
+                      Icon(widget.icon),
+                      SizedBox(width: widget.compact ? 6 : 10),
+                    ],
+                    Text(widget.label,
+                        style: TextStyle(
+                            fontSize: widget.compact ? 14 : 16, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -179,11 +260,16 @@ class ChannelLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = Icon(Icons.live_tv, size: size * 0.6, color: muted);
+    final fallback = Icon(Icons.live_tv_rounded, size: size * 0.5, color: Ui.faint);
     final u = url;
-    return SizedBox(
+    return Container(
       width: size,
       height: size,
+      padding: EdgeInsets.all(size * 0.1),
+      decoration: BoxDecoration(
+        color: const Color(0x0DFFFFFF),
+        borderRadius: BorderRadius.circular(size * 0.24),
+      ),
       child: u == null
           ? fallback
           : Image.network(
@@ -302,13 +388,6 @@ class _TvTextFieldState extends State<TvTextField> {
             labelText: widget.label,
             hintText: widget.hint ?? (_typing ? null : 'Press OK to type'),
             prefixIcon: widget.prefixIcon,
-            filled: true,
-            fillColor: surface,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: accent, width: 2),
-            ),
           ),
         ),
       ),

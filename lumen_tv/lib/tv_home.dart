@@ -96,7 +96,8 @@ class TvHome {
       _pendingOpen = null;
       return;
     }
-    if (app.signedIn != true || app.library == null) return; // still loading: try again on the next change
+    if (app.signedIn != true || app.library == null)
+      return; // still loading: try again on the next change
     _pendingOpen = null;
     final all = app.channelsFor(AppState.allId);
     final ch = all.where((c) => keyOf(c.id) == key).firstOrNull;
@@ -121,9 +122,8 @@ class TvHome {
           'name': c.name,
           if (art?.call(c) != null) 'art': art!(c),
           'progs': [
-            for (final p in guide(c)
-                .where((p) => p.end.isAfter(now) && p.start.isBefore(until))
-                .take(40))
+            for (final p
+                in guide(c).where((p) => p.end.isAfter(now) && p.start.isBefore(until)).take(40))
               {
                 't': p.title,
                 'd': p.description,
@@ -194,7 +194,8 @@ class TvHome {
     };
     if (want.isEmpty) return;
     final missing = {
-      ...?(await _ch.invokeMethod<List<Object?>>('missingArt', want.keys.toList()))?.whereType<String>()
+      ...?(await _ch.invokeMethod<List<Object?>>('missingArt', want.keys.toList()))
+          ?.whereType<String>()
     };
     for (final MapEntry(key: id, value: c) in want.entries) {
       if (!missing.contains(id)) {

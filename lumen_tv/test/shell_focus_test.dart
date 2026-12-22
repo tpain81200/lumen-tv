@@ -6,16 +6,17 @@ import 'package:media_kit/media_kit.dart';
 import 'package:lumen_tv/models.dart';
 import 'package:lumen_tv/router.dart';
 import 'package:lumen_tv/ui/guide_screen.dart';
+import 'package:lumen_tv/ui/home_hub.dart';
 import 'package:lumen_tv/ui/home_screen.dart';
 import 'package:lumen_tv/ui/group_picker.dart';
-import 'package:lumen_tv/ui/sidebar.dart';
+import 'package:lumen_tv/ui/top_bar.dart';
 import 'package:lumen_tv/ui/tv_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Switching pages from the sidebar with the remote: the page on screen must
-/// get the remote's focus every time, not only the first time.
+/// Moving between pages with the remote and the tabs along the top: the page
+/// on screen must get the remote's focus every time, not only the first time.
 void main() {
-  testWidgets('sidebar -> channel list keeps working after visiting the guide', (tester) async {
+  testWidgets('tabs -> Live and Guide keep working, Up and Back reach the tabs', (tester) async {
     debugPointerUi = false; // behave like the TV app
     addTearDown(() => debugPointerUi = null);
     tester.view.physicalSize = const Size(1920, 1080);
@@ -70,35 +71,35 @@ void main() {
       }
     }
 
-    // Menu items: Search, TV guide, Channel list, ...
-    Future<void> pick(int item) async {
-      await key(LogicalKeyboardKey.escape); // Back opens the menu
-      expect(focusedIn<AppSidebar>(), isNotNull, reason: 'Back should open the menu');
-      await key(LogicalKeyboardKey.arrowDown, item);
+    // Tabs: Home, Live, Guide, (Movies, Series,) Search.
+    Future<void> pick(int tab) async {
+      await key(LogicalKeyboardKey.escape); // Back: up to the tabs
+      expect(focusedIn<TopBar>(), isNotNull, reason: 'Back should reach the tabs');
+      await key(LogicalKeyboardKey.arrowLeft, 6);
+      await key(LogicalKeyboardKey.arrowRight, tab);
       await key(LogicalKeyboardKey.select);
     }
 
-    expect(focusedIn<GuideScreen>(), isNotNull);
+    expect(focusedIn<HomeHub>(), isNotNull, reason: 'Home opens with Watch focused');
 
     for (var round = 0; round < 3; round++) {
-      await pick(2); // Channel list
+      await pick(1); // Live
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(focusedIn<HomeScreen>(), isNotNull, reason: 'round $round: channel list has focus');
       expect(focusedIn<GuideScreen>(), isNull);
 
-      // Left from the leftmost item opens the menu; Right closes it again.
-      await key(LogicalKeyboardKey.arrowLeft, 3);
-      expect(focusedIn<AppSidebar>(), isNotNull, reason: 'round $round: Left opens menu (list)');
-      await key(LogicalKeyboardKey.arrowRight);
-      expect(focusedIn<HomeScreen>(), isNotNull, reason: 'round $round: Right closes menu (list)');
+      // Up from the top of the list reaches the tabs; Down comes back.
+      await key(LogicalKeyboardKey.arrowUp, 3);
+      expect(focusedIn<TopBar>(), isNotNull, reason: 'round $round: Up reaches the tabs (list)');
+      await key(LogicalKeyboardKey.arrowDown);
+      expect(focusedIn<HomeScreen>(), isNotNull, reason: 'round $round: Down returns (list)');
 
-      await pick(1); // TV guide
+      await pick(2); // Guide
       expect(focusedIn<GuideScreen>(), isNotNull, reason: 'round $round: guide has focus');
-      await key(LogicalKeyboardKey.arrowLeft, 3);
-      expect(focusedIn<AppSidebar>(), isNotNull, reason: 'round $round: Left opens menu (guide)');
-      await key(LogicalKeyboardKey.arrowRight);
-      expect(focusedIn<GuideScreen>(), isNotNull,
-          reason: 'round $round: Right closes menu (guide)');
+      await key(LogicalKeyboardKey.arrowUp, 4);
+      expect(focusedIn<TopBar>(), isNotNull, reason: 'round $round: Up reaches the tabs (guide)');
+      await key(LogicalKeyboardKey.arrowDown);
+      expect(focusedIn<GuideScreen>(), isNotNull, reason: 'round $round: Down returns (guide)');
     }
 
     // Channel list: pick the Sports group, then Right goes to its FIRST
@@ -115,7 +116,7 @@ void main() {
       return texts.join(' ');
     }
 
-    await pick(2); // Channel list
+    await pick(1); // Live
     bool onGroup() =>
         focusedIn<GroupTile>() != null ||
         FocusManager.instance.primaryFocus?.context?.widget is GroupTile;

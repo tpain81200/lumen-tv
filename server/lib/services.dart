@@ -4,11 +4,13 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:lumen_core/sources/net.dart';
+import 'package:lumen_core/sources/xtream.dart';
 
 import 'catalog.dart';
 import 'config.dart';
 import 'prefs.dart';
 import 'streams.dart';
+import 'vod.dart';
 
 /// The IPTV services set up on this server, and which one everyone is watching.
 /// Each service has its own channel list, guide, favourites and pinned groups.
@@ -27,6 +29,11 @@ class Services {
   final StreamManager streams;
   final Map<String, Catalog> _catalogs = {};
   final Map<String, PrefsStore> _prefs = {};
+  final Map<String, VodCatalog> _vod = {};
+  final Map<String, ProgressStore> _progress = {};
+
+  /// Posters and pictures for movies and series (all services).
+  late final ImageStore images = ImageStore('$cacheDir/vodimg');
   late String activeId;
 
   Services(List<SourceConfig> configs,
@@ -46,6 +53,30 @@ class Services {
       activeId, () => Catalog(sourceFromConfig(activeConfig), cacheDir: cacheDir));
 
   PrefsStore get prefs => _prefs[activeId]!;
+
+  /// Movies and series of the active service (Xtream logins only).
+  VodCatalog? get vod {
+    final src = catalog.source;
+    if (src is! XtreamSource) return null;
+    return _vod.putIfAbsent(activeId, () => VodCatalog(src, images));
+  }
+
+  /// Writes any unsaved watch progress (on shutdown).
+  Future<void> flush() async {
+    for (final p in _progress.values) {
+      await p.flush();
+    }
+  }
+
+  /// Where each movie and episode was left off, for the active service.
+  Future<ProgressStore> progress() async {
+    final id = activeId;
+    final hit = _progress[id];
+    if (hit != null) return hit;
+    final p = ProgressStore(dataDir, id);
+    await p.load();
+    return _progress[id] ??= p;
+  }
 
   Future<void> load() async {
     try {
@@ -183,10 +214,14 @@ class Services {
     final c = _custom.removeAt(i);
     _catalogs.remove(id);
     _prefs.remove(id);
+    _vod.remove(id);
+    _progress.remove(id);
     await _saveCustom();
-    try {
-      await File('$dataDir/prefs-$id.json').delete();
-    } catch (_) {}
+    for (final f in ['prefs-$id.json', 'progress-$id.json']) {
+      try {
+        await File('$dataDir/$f').delete();
+      } catch (_) {}
+    }
     log('service removed: ${c.name}');
     return null;
   }
