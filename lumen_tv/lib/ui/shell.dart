@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform, exit;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -49,8 +50,8 @@ class ShellScope extends InheritedWidget {
 /// the pages beneath, side by side so switching is instant and each keeps its
 /// place. Only the visible page has tickers running, so its video plays.
 ///
-/// Remote: ≡ (Menu), or Up from the top of a page, goes to the tabs;
-/// Left/Right move along them, OK opens one, Down (or ≡ again) returns to the
+/// Remote: holding Back, ≡ (Menu), or Up from the top of a page goes to the
+/// tabs; Left/Right move along them, OK opens one, Down (or ≡ again) returns to the
 /// page where you were. Back returns to what's playing, full screen.
 class AppShell extends StatefulWidget {
   final StatefulNavigationShell shell;
@@ -79,6 +80,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     FocusManager.instance.removeListener(_track);
+    _backHold?.cancel();
     _bar.dispose();
     _pages.dispose();
     super.dispose();
@@ -147,12 +149,32 @@ class _AppShellState extends State<AppShell> {
     _bar.hasFocus ? _enterPage() : _focusTabs();
   }
 
-  /// Up with nothing further up in the page: the tabs. Escape: Back.
+  Timer? _backHold;
+  bool _backHeld = false;
+
+  /// Back pressed: on release, to the show. Held about half a second: the
+  /// tabs instead (the Shield remote's ≡ button belongs to the Shield).
+  KeyEventResult _onBackKey(KeyEvent e) {
+    if (e is KeyDownEvent) {
+      _backHeld = false;
+      _backHold?.cancel();
+      _backHold = Timer(const Duration(milliseconds: 500), () {
+        _backHeld = true;
+        if (mounted && !isCompact(context)) _focusTabs();
+      });
+    } else if (e is KeyUpEvent) {
+      final held = _backHeld || _backHold == null;
+      _backHold?.cancel();
+      _backHold = null;
+      if (!held) _onBack();
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// Up with nothing further up in the page: the tabs. Back: see _onBackKey.
   KeyEventResult _onPageKey(FocusNode node, KeyEvent e) {
-    // Back on a computer keyboard (the TV's Back key comes as a pop instead).
     if (e.logicalKey == LogicalKeyboardKey.escape || e.logicalKey == LogicalKeyboardKey.goBack) {
-      if (e is KeyDownEvent) _onBack();
-      return KeyEventResult.handled;
+      return _onBackKey(e);
     }
     if (e.logicalKey == LogicalKeyboardKey.contextMenu) {
       if (e is KeyDownEvent) _onMenu();

@@ -244,7 +244,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () => ShellScope.of(context)?.back(),
         const SingleActivator(LogicalKeyboardKey.contextMenu): () =>
             ShellScope.of(context)?.openMenu(),
       },
@@ -361,7 +360,7 @@ class _HomeScreenState extends State<HomeScreen> {
       Text(
           pointerUi
               ? 'Click a channel to watch  ·  click again for full screen'
-              : 'Hold OK on a group to pin it, on a channel to favourite it  ·  ≡ Menu: tabs',
+              : 'Hold OK on a group to pin it, on a channel to favourite it  ·  hold Back: tabs',
           style: const TextStyle(color: muted, fontSize: 13)),
     ]);
   }

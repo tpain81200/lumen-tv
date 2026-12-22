@@ -10,7 +10,6 @@ import '../search.dart';
 import '../vod/vod_data.dart';
 import 'vod_browse_screen.dart' show openTitle;
 import 'vod_widgets.dart';
-import 'shell.dart';
 import 'tv_widgets.dart';
 
 /// Search channels (name, number, group) and programmes in the guide.
@@ -128,10 +127,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final now = DateTime.now();
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () => ShellScope.of(context)?.back(),
-      },
+    return KeyedSubtree(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Expanded(

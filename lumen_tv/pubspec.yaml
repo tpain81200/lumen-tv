@@ -1,7 +1,7 @@
 name: lumen_tv
 description: An IPTV player for Android TV (Xtream Codes and M3U playlists).
 publish_to: 'none'
-version: 0.5.4+10
+version: 0.5.5+11
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

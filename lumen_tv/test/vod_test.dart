@@ -119,7 +119,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
     expect(find.text('Movie 1'), findsNWidgets(2));
-    expect(find.text('Movie 9'), findsOneWidget);
+    // Popular settles at the top of the rows, so Continue watching (with
+    // Movie 9) scrolls up out of view, the same spot from above or below.
+    final popularTop = tester.getTopLeft(find.text('Popular')).dy;
+    expect(find.text('Movie 9'), findsNothing);
+
+    // Down to Drama and back up: Popular lands in the same place.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Popular')).dy, closeTo(popularTop, 1));
 
     // OK opens the title's page with Resume for the one in progress.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);

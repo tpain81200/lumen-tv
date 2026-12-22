@@ -591,7 +591,9 @@ class _ChannelRowState extends State<_ChannelRow> {
                   onSelect: () => widget.onSelect(ch),
                   onLongSelect: () => app.toggleFavorite(ch),
                   onFocusChange: (f) {
-                    if (f) widget.onFocus(ch);
+                    if (!f) return;
+                    widget.onFocus(ch);
+                    settleRow(this.context); // the row's, not the card's
                   },
                   child: Container(
                     color: Ui.raised,

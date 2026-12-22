@@ -37,8 +37,8 @@ server" on the sign-in screen). Shared favourites, several services and the webs
 - Home: what's on now in a large preview (the live picture when a channel is
   playing), then favourite channels with what they're showing, Continue
   watching, and new movies and series. Pages are tabs along the top (Home,
-  Live, Guide, Movies, Series, Search); on a TV remote, Up from a page reaches
-  the tabs and Back returns to them.
+  Live, Guide, Movies, Series, Search). TV remote: Back returns to what's
+  playing; hold Back (or press Up at the top of a page) for the tabs.
 - Several IPTV services on one server; switch between them in Settings (the
   gear at the top right).
 - Android TV home screen: up to 12 favourites are published to Android TV's

@@ -20,7 +20,7 @@ const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 /// Up/Down: channel. Left/Right: previous/next programme.
 /// OK: tune the preview to that channel; OK again on the playing channel: full screen.
 /// CH+/CH- or Page Up/Down: a screen of channels. Home/Info: back to now.
-/// Back: what's playing, full screen. ≡ (Menu): the tabs.
+/// Back: what's playing, full screen. Hold Back: the tabs.
 ///
 /// Mouse/touch: click a channel (or a show that's on now) to play it in the
 /// preview; click it again or double-click for full screen. Click a later show
@@ -345,9 +345,6 @@ class _GuideScreenState extends State<GuideScreen> {
     } else if (isOkKey(k)) {
       // Act on key-up so the next screen doesn't receive the release.
       if (e is KeyUpEvent) _activate();
-    } else if (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.backspace) {
-      // Back: what's playing, full screen (the guide keeps its row).
-      if (e is KeyDownEvent) ShellScope.of(context)?.back();
     } else if (k == LogicalKeyboardKey.contextMenu) {
       if (e is KeyDownEvent) _openMenu();
     } else {
@@ -666,7 +663,7 @@ class _GuideScreenState extends State<GuideScreen> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: muted, fontSize: 12)),
       ] else
-        Text('${playing ? 'OK: full screen' : 'OK: watch in preview'}   ·   ≡ Menu: tabs',
+        Text('${playing ? 'OK: full screen' : 'OK: watch in preview'}   ·   hold Back: tabs',
             style: const TextStyle(color: muted, fontSize: 13)),
     ]);
   }

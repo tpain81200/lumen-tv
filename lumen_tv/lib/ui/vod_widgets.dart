@@ -470,7 +470,11 @@ class _PosterRowState extends State<PosterRow> with AutomaticKeepAliveClientMixi
                     itemBuilder: (context, i) {
                       if (i == items.length) {
                         return _SeeAll(
-                            width: w, height: h, total: _total, onSelect: widget.onSeeAll!);
+                            width: w,
+                            height: h,
+                            total: _total,
+                            onSelect: widget.onSeeAll!,
+                            onFocus: () => settleRow(this.context));
                       }
                       final t = items[i];
                       return PosterCard(
@@ -481,7 +485,9 @@ class _PosterRowState extends State<PosterRow> with AutomaticKeepAliveClientMixi
                         onLongSelect:
                             widget.onLongSelect == null ? null : () => widget.onLongSelect!(t),
                         onFocusChange: (f) {
-                          if (f) widget.onFocus(t);
+                          if (!f) return;
+                          widget.onFocus(t);
+                          settleRow(this.context); // the row's, not the card's
                         },
                       );
                     },
@@ -497,14 +503,22 @@ class _SeeAll extends StatelessWidget {
   final double width, height;
   final int total;
   final VoidCallback onSelect;
+  final VoidCallback onFocus;
   const _SeeAll(
-      {required this.width, required this.height, required this.total, required this.onSelect});
+      {required this.width,
+      required this.height,
+      required this.total,
+      required this.onSelect,
+      required this.onFocus});
 
   @override
   Widget build(BuildContext context) => LiftCard(
         width: width,
         height: height,
         onSelect: onSelect,
+        onFocusChange: (f) {
+          if (f) onFocus();
+        },
         child: ColoredBox(
           color: Ui.raised,
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -589,4 +603,16 @@ class Feathered extends StatelessWidget {
           child: child,
         ),
       );
+}
+
+/// Scrolls the page's list of rows so the row at [rowContext] sits in the
+/// same place every time — at the top of the list, just under the preview —
+/// whether the remote came to it from above or below. Pass the row's own
+/// context (not a card's), so the row itself doesn't slide sideways.
+void settleRow(BuildContext rowContext) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!rowContext.mounted) return;
+    Scrollable.ensureVisible(rowContext,
+        alignment: 0, duration: const Duration(milliseconds: 260), curve: Ui.ease);
+  });
 }

@@ -113,6 +113,21 @@ void main() {
       expect(focusedIn<GuideScreen>(), isNotNull, reason: 'round $round: Down returns (guide)');
     }
 
+    // Holding Back (half a second) reaches the tabs from deep in the guide,
+    // and letting go there doesn't count as another Back.
+    await pick(2);
+    await key(LogicalKeyboardKey.arrowDown, 3);
+    expect(focusedIn<GuideScreen>(), isNotNull);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 650));
+    await settle(tester);
+    expect(focusedIn<TopBar>(), isNotNull, reason: 'holding Back reaches the tabs');
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(focusedIn<TopBar>(), isNotNull, reason: 'letting go stays on the tabs');
+    await key(LogicalKeyboardKey.arrowDown);
+    expect(focusedIn<GuideScreen>(), isNotNull);
+
     // Channel list: pick the Sports group, then Right goes to its FIRST
     // channel, not the one that happens to sit beside the group on screen.
     String focusedText() {

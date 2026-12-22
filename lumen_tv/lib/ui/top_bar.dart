@@ -50,6 +50,7 @@ class TopBarState extends State<TopBar> {
   final Map<int, FocusNode> _nodes = {};
   late Timer _clock;
   DateTime _now = DateTime.now();
+  bool _backDown = false;
 
   FocusNode _node(int page) => _nodes.putIfAbsent(page, () => FocusNode(debugLabel: 'tab $page'));
 
@@ -77,6 +78,16 @@ class TopBarState extends State<TopBar> {
 
   KeyEventResult _onKey(int page, KeyEvent e) {
     final k = e.logicalKey;
+    if (e is KeyUpEvent && (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack)) {
+      // Only if the press started here (not the hold that brought us here).
+      if (_backDown) widget.onBack();
+      _backDown = false;
+      return KeyEventResult.handled;
+    }
+    if (e is KeyDownEvent && (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack)) {
+      _backDown = true;
+      return KeyEventResult.handled;
+    }
     if (e is KeyUpEvent) {
       if (isOkKey(k)) {
         page == TopBar.settingsPage ? widget.onSettings() : widget.onPage(page);
@@ -97,8 +108,8 @@ class TopBarState extends State<TopBar> {
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.arrowUp) return KeyEventResult.handled;
+    // On the tabs, Back (on release) goes to the show; holding it does nothing.
     if (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack) {
-      widget.onBack();
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.contextMenu) {
