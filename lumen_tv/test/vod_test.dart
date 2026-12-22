@@ -23,7 +23,7 @@ class FakeVod implements VodRepo {
         kind == VodKind.movie ? [movie(9, pos: 1200)] : const [],
         const [],
         40,
-        popular: [for (var i = 1; i <= 6; i++) movie(i)],
+        popular: [for (var i = 1; i <= 6; i++) movie(i, pos: i == 1 ? 1200 : null)],
       );
 
   @override
@@ -87,7 +87,7 @@ void main() {
     expect(clock(245), '4:05');
   });
 
-  testWidgets('Movies page: Continue watching, Popular, genres; the preview follows the remote', (tester) async {
+  testWidgets('Movies page: Popular, then genres; the preview follows the remote', (tester) async {
     debugPointerUi = false;
     addTearDown(() => debugPointerUi = null);
     tester.view.physicalSize = const Size(1920, 1080);
@@ -106,23 +106,14 @@ void main() {
     router.go('/movies');
     await tester.pumpAndSettle();
 
-    expect(find.text('Continue watching'), findsOneWidget);
+    expect(find.text('Continue watching'), findsNothing);
     expect(find.text('Popular'), findsOneWidget);
     expect(find.text('Recently added'), findsNothing);
     expect(find.text('Drama'), findsWidgets); // a group row
-    // The first poster (the one in progress) has focus, and the preview shows
-    // it (each title appears once on its artless poster, once in the preview).
-    expect(find.text('Movie 9'), findsNWidgets(2));
-    expect(find.text('Movie 1'), findsOneWidget);
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown); // to Popular
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pumpAndSettle();
+    // The first Popular poster has focus, and the preview shows it (each
+    // title appears once on its artless poster, once in the preview).
     expect(find.text('Movie 1'), findsNWidgets(2));
-    // Popular settles at the top of the rows, so Continue watching (with
-    // Movie 9) scrolls up out of view, the same spot from above or below.
     final popularTop = tester.getTopLeft(find.text('Popular')).dy;
-    expect(find.text('Movie 9'), findsNothing);
 
     // Down to Drama and back up: Popular lands in the same place.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -132,12 +123,10 @@ void main() {
     expect(tester.getTopLeft(find.text('Popular')).dy, closeTo(popularTop, 1));
 
     // OK opens the title's page with Resume for the one in progress.
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(find.text('Resume'), findsOneWidget);
     expect(find.text('Start over'), findsOneWidget);
-    expect(find.text('A plot for Movie 9.'), findsOneWidget);
+    expect(find.text('A plot for Movie 1.'), findsOneWidget);
   });
 }

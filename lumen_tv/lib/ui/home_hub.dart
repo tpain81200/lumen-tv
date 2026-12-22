@@ -146,14 +146,6 @@ class _HomeHubState extends State<HomeHub> {
     }
     final favs = _favourites(app);
     final hasFavs = app.channelsFor(AppState.favId).isNotEmpty;
-    final cont = <VodTitle>[
-      for (var i = 0;
-          i < (_movies?.continuing.length ?? 0) || i < (_series?.continuing.length ?? 0);
-          i++) ...[
-        if (i < (_series?.continuing.length ?? 0)) _series!.continuing[i],
-        if (i < (_movies?.continuing.length ?? 0)) _movies!.continuing[i],
-      ],
-    ];
     final w = compact ? 108.0 : 132.0;
     final rows = <Widget>[
       _ChannelRow(
@@ -165,15 +157,6 @@ class _HomeHubState extends State<HomeHub> {
         onSelect: (ch) => _watchChannel(ch, favs),
         onFocus: (ch) => _spot.value = _Spot.channel(ch),
       ),
-      if (cont.isNotEmpty)
-        PosterRow(
-          key: ValueKey('cont${cont.length}${cont.first.id}'),
-          label: 'Continue watching',
-          items: cont,
-          posterWidth: w,
-          onSelect: (t) => openTitle(context, t),
-          onFocus: (t) => _spot.value = _Spot.title(t),
-        ),
       if (_movies != null && _movies!.popular.isNotEmpty)
         PosterRow(
           key: const ValueKey('movies'),

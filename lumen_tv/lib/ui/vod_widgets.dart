@@ -609,10 +609,10 @@ class Feathered extends StatelessWidget {
 /// same place every time — at the top of the list, just under the preview —
 /// whether the remote came to it from above or below. Pass the row's own
 /// context (not a card's), so the row itself doesn't slide sideways.
-void settleRow(BuildContext rowContext) {
+void settleRow(BuildContext rowContext, {double alignment = 0}) {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!rowContext.mounted) return;
     Scrollable.ensureVisible(rowContext,
-        alignment: 0, duration: const Duration(milliseconds: 260), curve: Ui.ease);
+        alignment: alignment, duration: const Duration(milliseconds: 260), curve: Ui.ease);
   });
 }

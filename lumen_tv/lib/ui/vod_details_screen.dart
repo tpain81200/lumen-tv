@@ -34,6 +34,15 @@ class _VodDetailsScreenState extends State<VodDetailsScreen> {
   @override
   void initState() {
     super.initState();
+    // Back up on Play: the whole description again, not just the button.
+    _play.addListener(() {
+      if (!_play.hasFocus) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients && _scroll.offset > 0) {
+          _scroll.animateTo(0, duration: const Duration(milliseconds: 260), curve: Ui.ease);
+        }
+      });
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _watched.addListener(_onWatched);
       _load();
@@ -373,9 +382,23 @@ class _VodDetailsScreenState extends State<VodDetailsScreen> {
         ),
         if (d.seasons.isNotEmpty) ...[
           const SizedBox(height: 36),
-          FocusTraversalGroup(child: _seasonPills(d)),
-          const SizedBox(height: 4),
-          FocusTraversalGroup(child: _episodeRow(d)),
+          // Entering the seasons or episodes lifts the whole section, episode
+          // titles and plots included, to the bottom of the screen; the
+          // default only reveals the focused picture and leaves the text off.
+          Builder(
+            builder: (section) => Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: (f) {
+                if (f) settleRow(section, alignment: 1);
+              },
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                FocusTraversalGroup(child: _seasonPills(d)),
+                const SizedBox(height: 4),
+                FocusTraversalGroup(child: _episodeRow(d)),
+              ]),
+            ),
+          ),
         ],
       ],
     );

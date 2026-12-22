@@ -15,7 +15,7 @@ void openTitle(BuildContext context, VodTitle t) =>
     context.push('/${t.isSeries ? 'show' : 'movie'}/${t.id}', extra: t);
 
 /// Movies or Series: a large preview of whatever is focused, then rows —
-/// Continue watching, Popular, then one per genre.
+/// Popular, then one per genre. (Where you left off shows on the title's page.)
 class VodBrowseScreen extends StatefulWidget {
   final VodKind kind;
   const VodBrowseScreen({super.key, required this.kind});
@@ -43,7 +43,7 @@ class _VodBrowseScreenState extends State<VodBrowseScreen> {
 
   ValueNotifier<int>? _watched;
 
-  /// Something was watched: refresh Continue watching (now, or when shown).
+  /// Something was watched: refresh (now, or when shown).
   void _onWatched() {
     if (!mounted || _home == null || _loadedFor == null) return;
     if (TickerMode.of(context)) _load(_loadedFor!, quiet: true);
@@ -108,7 +108,7 @@ class _VodBrowseScreenState extends State<VodBrowseScreen> {
       if (!mounted || _loadedFor != key) return;
       setState(() => _home = h);
       if (!quiet) {
-        _hero.value = h.continuing.firstOrNull ?? h.popular.firstOrNull ?? h.recent.firstOrNull;
+        _hero.value = h.popular.firstOrNull ?? h.recent.firstOrNull;
         _loadHeroDetails();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && TickerMode.of(context) && _first.context != null) _first.requestFocus();
@@ -147,30 +147,6 @@ class _VodBrowseScreenState extends State<VodBrowseScreen> {
       _details[key] = d;
       if (mounted && _hero.value?.id == t.id) _heroDetails.value = d;
     } catch (_) {}
-  }
-
-  Future<void> _continueMenu(VodTitle t) async {
-    final repo = AppScope.read(context).vod;
-    final pick = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(t.title),
-        content: const Text('Remove it from Continue watching? Where you left off is forgotten.',
-            style: Ui.body),
-        actions: [
-          TvButton(
-              label: 'Remove',
-              icon: Icons.close_rounded,
-              autofocus: true,
-              onPressed: () => Navigator.pop(c, true)),
-          TvButton(label: 'Cancel', onPressed: () => Navigator.pop(c, false)),
-        ],
-      ),
-    );
-    if (pick == true && repo != null && mounted) {
-      await repo.forget(t);
-      if (mounted) _load(_loadedFor!, quiet: true);
-    }
   }
 
   void _seeAll(String? group, String name) =>
@@ -213,24 +189,13 @@ class _VodBrowseScreenState extends State<VodBrowseScreen> {
     }
     final w = compact ? 108.0 : 136.0;
     final rows = <Widget>[
-      if (home.continuing.isNotEmpty)
-        PosterRow(
-          key: const ValueKey('continue'),
-          label: 'Continue watching',
-          items: home.continuing,
-          posterWidth: w,
-          firstNode: _first,
-          onSelect: (t) => openTitle(context, t),
-          onLongSelect: _continueMenu,
-          onFocus: _focused,
-        ),
       if (home.popular.isNotEmpty)
         PosterRow(
           key: const ValueKey('popular'),
           label: 'Popular',
           items: home.popular,
           posterWidth: w,
-          firstNode: home.continuing.isEmpty ? _first : null,
+          firstNode: _first,
           onSelect: (t) => openTitle(context, t),
           onFocus: _focused,
         ),
@@ -240,7 +205,7 @@ class _VodBrowseScreenState extends State<VodBrowseScreen> {
           label: g.name,
           load: (o, l) => app.vod!.list(widget.kind, g.id, o, l),
           posterWidth: w,
-          firstNode: i == 0 && home.continuing.isEmpty && home.popular.isEmpty ? _first : null,
+          firstNode: i == 0 && home.popular.isEmpty ? _first : null,
           onSelect: (t) => openTitle(context, t),
           onFocus: _focused,
           onSeeAll: () => _seeAll(g.id, g.name),
