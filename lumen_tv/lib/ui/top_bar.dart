@@ -24,6 +24,7 @@ class TopBar extends StatefulWidget {
   final VoidCallback onDown;
   final VoidCallback onSettings;
   final VoidCallback onBack;
+  final VoidCallback onMenu;
   final FocusNode scope;
 
   const TopBar({
@@ -34,6 +35,7 @@ class TopBar extends StatefulWidget {
     required this.onDown,
     required this.onSettings,
     required this.onBack,
+    required this.onMenu,
     required this.scope,
   });
 
@@ -97,6 +99,10 @@ class TopBarState extends State<TopBar> {
     if (k == LogicalKeyboardKey.arrowUp) return KeyEventResult.handled;
     if (k == LogicalKeyboardKey.escape || k == LogicalKeyboardKey.goBack) {
       widget.onBack();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.contextMenu) {
+      widget.onMenu();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;

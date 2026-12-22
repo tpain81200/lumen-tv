@@ -63,6 +63,29 @@ void main() {
     expect(lib.search(VodKind.movie, 'zzz'), isEmpty);
   });
 
+  test('popular: recent releases with a poster and a decent rating, newest added first', () {
+    VodItem m(String id, {String? year, double? rating, bool poster = true, int added = 0}) => VodItem(
+        kind: VodKind.movie,
+        id: id,
+        title: 'M$id',
+        year: year,
+        rating: rating,
+        poster: poster ? 'http://x/$id.jpg' : null,
+        added: added);
+    final lib = VodLibrary(movieCategories: const [], seriesCategories: const [], series: const [], movies: [
+      m('a', year: '2026', rating: 7, added: 5),
+      m('b', year: '2026', rating: 8, added: 9, poster: false), // brand-new placeholder
+      m('c', year: '2025', rating: 5.2, added: 8), // poorly rated
+      m('d', year: '2025', rating: 6.8, added: 7),
+      m('e', year: '2019', rating: 9, added: 10), // old
+      m('f', year: '2026', added: 11), // unrated
+    ]);
+    final now = DateTime(2026, 12, 22);
+    expect([for (final i in lib.popular(VodKind.movie, limit: 2, now: now)) i.id], ['d', 'a']);
+    // Too few this year and last: reaches back three years, still no old ones.
+    expect([for (final i in lib.popular(VodKind.movie, limit: 5, now: now)) i.id], ['d', 'a']);
+  });
+
   test('series info: seasons in order, specials last, tidy episode titles', () {
     final s = parseSeriesInfo(jsonEncode({
       'info': {'name': '1883 (2021)', 'title': '1883', 'plot': 'West.', 'backdrop_path': ['http://x/b.jpg']},

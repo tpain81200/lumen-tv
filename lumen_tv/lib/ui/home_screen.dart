@@ -361,7 +361,7 @@ class _HomeScreenState extends State<HomeScreen> {
       Text(
           pointerUi
               ? 'Click a channel to watch  ·  click again for full screen'
-              : 'Hold OK on a group to pin it  ·  on a channel to make it a favourite',
+              : 'Hold OK on a group to pin it, on a channel to favourite it  ·  ≡ Menu: tabs',
           style: const TextStyle(color: muted, fontSize: 13)),
     ]);
   }

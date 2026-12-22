@@ -22,7 +22,7 @@ class _Spot {
 
 /// Home: what's on now in the big preview (the channel playing, or a
 /// favourite), then rows: favourite channels with what they're showing,
-/// Continue watching, and the newest movies and series. The preview follows
+/// Continue watching, and popular movies and series. The preview follows
 /// the remote; Up from the first row returns to Watch.
 class HomeHub extends StatefulWidget {
   const HomeHub({super.key});
@@ -174,21 +174,21 @@ class _HomeHubState extends State<HomeHub> {
           onSelect: (t) => openTitle(context, t),
           onFocus: (t) => _spot.value = _Spot.title(t),
         ),
-      if (_movies != null && _movies!.recent.isNotEmpty)
+      if (_movies != null && _movies!.popular.isNotEmpty)
         PosterRow(
           key: const ValueKey('movies'),
-          label: 'New movies',
-          items: _movies!.recent,
+          label: 'Popular movies',
+          items: _movies!.popular,
           posterWidth: w,
           onSelect: (t) => openTitle(context, t),
           onFocus: (t) => _spot.value = _Spot.title(t),
           onSeeAll: () => ShellScope.of(context)?.goPage(moviesPage),
         ),
-      if (_series != null && _series!.recent.isNotEmpty)
+      if (_series != null && _series!.popular.isNotEmpty)
         PosterRow(
           key: const ValueKey('series'),
-          label: 'New series',
-          items: _series!.recent,
+          label: 'Popular series',
+          items: _series!.popular,
           posterWidth: w,
           onSelect: (t) => openTitle(context, t),
           onFocus: (t) => _spot.value = _Spot.title(t),

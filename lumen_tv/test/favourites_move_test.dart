@@ -66,7 +66,7 @@ void main() {
 
     await settle();
     // Open Live (the channel list) from the tabs (the app starts on Home).
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
     await settle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await settle();

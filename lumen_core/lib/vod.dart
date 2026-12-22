@@ -180,6 +180,24 @@ class VodLibrary {
         return l;
       });
 
+  /// Providers don't say what's popular. The best stand-in: this year's and
+  /// last year's releases that have a poster and a decent rating, newest
+  /// added first (what the provider is adding is what people want now).
+  /// Rated ones only, so the bare placeholders of brand-new uploads stay out.
+  List<VodItem> popular(VodKind k, {int limit = 30, DateTime? now}) {
+    final year = (now ?? DateTime.now()).year;
+    List<VodItem> pick(int fromYear) => [
+          for (final i in list(k, null))
+            if (i.poster != null &&
+                (i.rating ?? 0) >= 6.0 &&
+                (int.tryParse(i.year ?? '') ?? 0) >= fromYear)
+              i,
+        ];
+    var out = pick(year - 1);
+    if (out.length < limit) out = pick(year - 3);
+    return out.take(limit).toList();
+  }
+
   /// Best title matches first; ties go to the newer one.
   List<VodItem> search(VodKind k, String query, {int limit = 40}) {
     final q = searchTokens(query);

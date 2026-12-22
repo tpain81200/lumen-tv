@@ -15,7 +15,7 @@ void openTitle(BuildContext context, VodTitle t) =>
     context.push('/${t.isSeries ? 'show' : 'movie'}/${t.id}', extra: t);
 
 /// Movies or Series: a large preview of whatever is focused, then rows —
-/// Continue watching, Recently added, and one per group.
+/// Continue watching, Popular, Recently added, and one per group.
 class VodBrowseScreen extends StatefulWidget {
   final VodKind kind;
   const VodBrowseScreen({super.key, required this.kind});
@@ -108,7 +108,7 @@ class _VodBrowseScreenState extends State<VodBrowseScreen> {
       if (!mounted || _loadedFor != key) return;
       setState(() => _home = h);
       if (!quiet) {
-        _hero.value = h.continuing.firstOrNull ?? h.recent.firstOrNull;
+        _hero.value = h.continuing.firstOrNull ?? h.popular.firstOrNull ?? h.recent.firstOrNull;
         _loadHeroDetails();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && TickerMode.of(context) && _first.context != null) _first.requestFocus();
@@ -224,12 +224,22 @@ class _VodBrowseScreenState extends State<VodBrowseScreen> {
           onLongSelect: _continueMenu,
           onFocus: _focused,
         ),
+      if (home.popular.isNotEmpty)
+        PosterRow(
+          key: const ValueKey('popular'),
+          label: 'Popular',
+          items: home.popular,
+          posterWidth: w,
+          firstNode: home.continuing.isEmpty ? _first : null,
+          onSelect: (t) => openTitle(context, t),
+          onFocus: _focused,
+        ),
       PosterRow(
         key: const ValueKey('recent'),
         label: 'Recently added',
         items: home.recent,
         posterWidth: w,
-        firstNode: home.continuing.isEmpty ? _first : null,
+        firstNode: home.continuing.isEmpty && home.popular.isEmpty ? _first : null,
         onSelect: (t) => openTitle(context, t),
         onFocus: _focused,
         onSeeAll: home.total > home.recent.length ? () => _seeAll(null, 'All $_noun') : null,

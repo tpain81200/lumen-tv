@@ -71,7 +71,10 @@ class VodHome {
   final List<VodTitle> continuing;
   final List<VodTitle> recent;
   final int total;
-  const VodHome(this.groups, this.continuing, this.recent, this.total);
+
+  /// Recent releases with a poster and a decent rating (see VodLibrary.popular).
+  final List<VodTitle> popular;
+  const VodHome(this.groups, this.continuing, this.recent, this.total, {this.popular = const []});
 }
 
 class VodEpisode {
@@ -274,6 +277,7 @@ class ServerVodRepo implements VodRepo {
       [for (final i in (j['continue'] as List)) _title(kind, i as Map)],
       [for (final i in (j['recent'] as List)) _title(kind, i as Map)],
       (j['total'] as num?)?.toInt() ?? 0,
+      popular: [for (final i in (j['popular'] as List? ?? const [])) _title(kind, i as Map)],
     );
   }
 
@@ -474,6 +478,7 @@ class DirectVodRepo implements VodRepo {
       cont,
       [for (final i in all.take(30)) _title(i)],
       all.length,
+      popular: [for (final i in lib.popular(kind)) _title(i)],
     );
   }
 

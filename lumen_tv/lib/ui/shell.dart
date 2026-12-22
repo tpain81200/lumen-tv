@@ -49,9 +49,9 @@ class ShellScope extends InheritedWidget {
 /// the pages beneath, side by side so switching is instant and each keeps its
 /// place. Only the visible page has tickers running, so its video plays.
 ///
-/// Remote: Up from the top of a page goes to the tabs; Left/Right move along
-/// them, OK opens one, Down returns to the page where you were. Back from a
-/// page goes to the tabs; Back on the tabs returns to what's playing.
+/// Remote: ≡ (Menu), or Up from the top of a page, goes to the tabs;
+/// Left/Right move along them, OK opens one, Down (or ≡ again) returns to the
+/// page where you were. Back returns to what's playing, full screen.
 class AppShell extends StatefulWidget {
   final StatefulNavigationShell shell;
   final List<Widget> children;
@@ -130,13 +130,21 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  /// Back: to what's playing, full screen, from anywhere. With nothing
+  /// playing, it goes to the tabs (and from the tabs, nowhere).
   void _onBack() {
     final app = AppScope.read(context);
-    if (!_bar.hasFocus && !isCompact(context)) {
-      _focusTabs();
-    } else if (app.playback.current != null) {
+    if (app.playback.current != null) {
       context.push('/watch');
+    } else if (!_bar.hasFocus && !isCompact(context)) {
+      _focusTabs();
     }
+  }
+
+  /// The remote's ≡ (Menu) button: to the tabs, or from them back into the page.
+  void _onMenu() {
+    if (isCompact(context)) return;
+    _bar.hasFocus ? _enterPage() : _focusTabs();
   }
 
   /// Up with nothing further up in the page: the tabs. Escape: Back.
@@ -144,6 +152,10 @@ class _AppShellState extends State<AppShell> {
     // Back on a computer keyboard (the TV's Back key comes as a pop instead).
     if (e.logicalKey == LogicalKeyboardKey.escape || e.logicalKey == LogicalKeyboardKey.goBack) {
       if (e is KeyDownEvent) _onBack();
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.contextMenu) {
+      if (e is KeyDownEvent) _onMenu();
       return KeyEventResult.handled;
     }
     if (e.logicalKey != LogicalKeyboardKey.arrowUp || isCompact(context) || e is KeyUpEvent) {
@@ -293,7 +305,7 @@ class _AppShellState extends State<AppShell> {
     final compact = isCompact(context);
     final pages = ShellScope(
       back: _onBack,
-      openMenu: _focusTabs,
+      openMenu: _onMenu,
       goPage: _goPage,
       pickGroup: _pickGroup,
       tabsFocused: _tabsFocused,
@@ -326,6 +338,7 @@ class _AppShellState extends State<AppShell> {
           onDown: _enterPage,
           onSettings: _settings,
           onBack: _onBack,
+          onMenu: _onMenu,
         ),
         const SizedBox(height: 10),
         Expanded(child: pages),

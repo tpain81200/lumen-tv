@@ -100,6 +100,7 @@ extension VodRoutes on Api {
       'total': all.length,
       'continue': cont,
       'recent': [for (final i in all.take(30)) _item(i, long: true)],
+      'popular': [for (final i in lib.popular(kind)) _item(i, long: true)],
     });
   }
 

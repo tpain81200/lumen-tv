@@ -16,7 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Moving between pages with the remote and the tabs along the top: the page
 /// on screen must get the remote's focus every time, not only the first time.
 void main() {
-  testWidgets('tabs -> Live and Guide keep working, Up and Back reach the tabs', (tester) async {
+  testWidgets('tabs -> Live and Guide keep working; Menu, Up and Back reach the tabs', (tester) async {
     debugPointerUi = false; // behave like the TV app
     addTearDown(() => debugPointerUi = null);
     tester.view.physicalSize = const Size(1920, 1080);
@@ -73,8 +73,8 @@ void main() {
 
     // Tabs: Home, Live, Guide, (Movies, Series,) Search.
     Future<void> pick(int tab) async {
-      await key(LogicalKeyboardKey.escape); // Back: up to the tabs
-      expect(focusedIn<TopBar>(), isNotNull, reason: 'Back should reach the tabs');
+      await key(LogicalKeyboardKey.contextMenu); // ≡ Menu: up to the tabs
+      expect(focusedIn<TopBar>(), isNotNull, reason: 'Menu should reach the tabs');
       await key(LogicalKeyboardKey.arrowLeft, 6);
       await key(LogicalKeyboardKey.arrowRight, tab);
       await key(LogicalKeyboardKey.select);
@@ -94,8 +94,19 @@ void main() {
       await key(LogicalKeyboardKey.arrowDown);
       expect(focusedIn<HomeScreen>(), isNotNull, reason: 'round $round: Down returns (list)');
 
+      // ≡ again from the tabs goes back into the page where you were.
+      await key(LogicalKeyboardKey.contextMenu);
+      expect(focusedIn<TopBar>(), isNotNull);
+      await key(LogicalKeyboardKey.contextMenu);
+      expect(focusedIn<HomeScreen>(), isNotNull, reason: 'round $round: Menu again returns');
+
       await pick(2); // Guide
       expect(focusedIn<GuideScreen>(), isNotNull, reason: 'round $round: guide has focus');
+      // Back with nothing playing: the tabs.
+      await key(LogicalKeyboardKey.arrowDown, 2);
+      await key(LogicalKeyboardKey.escape);
+      expect(focusedIn<TopBar>(), isNotNull, reason: 'round $round: Back, nothing playing');
+      await key(LogicalKeyboardKey.arrowDown);
       await key(LogicalKeyboardKey.arrowUp, 4);
       expect(focusedIn<TopBar>(), isNotNull, reason: 'round $round: Up reaches the tabs (guide)');
       await key(LogicalKeyboardKey.arrowDown);
