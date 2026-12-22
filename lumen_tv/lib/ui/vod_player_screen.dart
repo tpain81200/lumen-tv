@@ -103,6 +103,11 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
     _scheduleHide();
   }
 
+  void _hideOverlay() {
+    _hide?.cancel();
+    if (_overlay) setState(() => _overlay = false);
+  }
+
   void _flashIcon(IconData i) {
     _flashTimer?.cancel();
     setState(() => _flash = i);
@@ -208,6 +213,8 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
     } else if (_target != null) {
       _commit?.cancel();
       setState(() => _target = null);
+    } else if (_overlay) {
+      _hideOverlay(); // Back puts the controls away first; then it leaves
     } else {
       _close();
     }
@@ -229,7 +236,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
       barrierColor: const Color(0x66000000),
       transitionDuration: Ui.medium,
       transitionBuilder: (c, a, _, child) => SlideTransition(
-        position: Tween(begin: const Offset(0.15, 0), end: Offset.zero)
+        position: Tween(begin: const Offset(0, -0.15), end: Offset.zero)
             .animate(CurvedAnimation(parent: a, curve: Ui.ease)),
         child: FadeTransition(opacity: a, child: child),
       ),
@@ -273,11 +280,21 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
       if (down || repeat) _scrub(dir, repeat: repeat);
       return KeyEventResult.handled;
     }
-    if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.info) {
+    // Up shows the controls; Up again (with them showing) opens audio and
+    // subtitles. Down puts the controls away.
+    if (k == LogicalKeyboardKey.arrowUp) {
+      if (down) _overlay ? unawaited(_options()) : _showOverlay();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.info) {
       if (down) _showOverlay();
       return KeyEventResult.handled;
     }
-    if (k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.contextMenu) {
+    if (k == LogicalKeyboardKey.arrowDown) {
+      if (down) _hideOverlay();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.contextMenu) {
       if (down) unawaited(_options());
       return KeyEventResult.handled;
     }
@@ -307,7 +324,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
   Widget build(BuildContext context) {
     final compact = isCompact(context);
     return PopScope(
-      canPop: _next == null && _target == null,
+      canPop: _next == null && _target == null && !_overlay,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -644,26 +661,41 @@ class _OptionsPanelState extends State<_OptionsPanel> {
   }
 
   Widget _section(String title) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 18, 8, 8),
-        child: Text(title.toUpperCase(), style: Ui.overline),
+        padding: const EdgeInsets.fromLTRB(18, 0, 10, 0),
+        child: Center(child: Text(title.toUpperCase(), style: Ui.overline)),
       );
 
   Widget _choice(String label, bool on, VoidCallback onSelect,
           {bool autofocus = false, IconData? icon}) =>
       Padding(
-        padding: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.only(right: 8),
         child: FocusTile(
           autofocus: autofocus,
           onSelect: onSelect,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(children: [
-            Icon(icon ?? (on ? Icons.check_rounded : null),
-                size: 20, color: on ? Ui.accentBright : Ui.dim),
-            const SizedBox(width: 12),
-            Expanded(child: Text(label, style: Ui.label.copyWith(color: on ? Ui.text : Ui.dim))),
+          radius: 999,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null || on) ...[
+              Icon(icon ?? Icons.check_rounded, size: 20, color: on ? Ui.accentBright : Ui.dim),
+              const SizedBox(width: 8),
+            ],
+            Text(label, style: Ui.label.copyWith(color: on ? Ui.text : Ui.dim)),
           ]),
         ),
       );
+
+  /// Down or Back closes the strip; Left/Right move along it.
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    final k = e.logicalKey;
+    final close = k == LogicalKeyboardKey.arrowDown ||
+        k == LogicalKeyboardKey.escape ||
+        k == LogicalKeyboardKey.goBack ||
+        k == LogicalKeyboardKey.backspace;
+    if (!close)
+      return k == LogicalKeyboardKey.arrowUp ? KeyEventResult.handled : KeyEventResult.ignored;
+    if (e is KeyDownEvent) Navigator.maybePop(context);
+    return KeyEventResult.handled;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -686,37 +718,43 @@ class _OptionsPanelState extends State<_OptionsPanel> {
         for (final (id, name) in p.subtitleTracks)
           _choice(name, p.subtitleId == id, () => p.setSubtitle(id)),
         if (p.subtitleTracks.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            child: Text('This one has no subtitles.', style: Ui.caption),
-          ),
+          const Center(child: Text('None in this one', style: Ui.caption)),
       ],
     ];
     return Align(
-      alignment: Alignment.centerRight,
+      alignment: Alignment.topCenter,
       child: Material(
         color: Colors.transparent,
-        child: Container(
-          width: 380,
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height - 32),
-          margin: const EdgeInsets.all(16),
-          padding: const EdgeInsets.fromLTRB(12, 20, 12, 12),
-          decoration: BoxDecoration(
-            color: Ui.panel.withValues(alpha: 0.97),
-            borderRadius: BorderRadius.circular(Ui.rXl),
-            border: Border.all(color: Ui.line),
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: _onKey,
+          child: Container(
+            width: double.infinity,
+            margin: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+            decoration: BoxDecoration(
+              color: Ui.panel.withValues(alpha: 0.97),
+              borderRadius: BorderRadius.circular(Ui.rXl),
+              border: Border.all(color: Ui.line),
+            ),
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    const Text('Playback', style: Ui.heading),
+                    const Spacer(),
+                    Text('Down or Back to close', style: Ui.caption),
+                  ]),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 52,
+                    child: ListView(
+                        scrollDirection: Axis.horizontal, clipBehavior: Clip.none, children: items),
+                  ),
+                ]),
           ),
-          child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
-                  child: Text('Playback', style: Ui.heading),
-                ),
-                const SizedBox(height: 8),
-                Flexible(child: ListView(shrinkWrap: true, children: items)),
-              ]),
         ),
       ),
     );
