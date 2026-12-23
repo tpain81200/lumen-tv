@@ -44,10 +44,54 @@ class Catalog {
   String? guideError;
   DateTime? loadedAt;
 
-  Catalog(this.source, {required this.cacheDir});
+  // Automatic retries: after a restart the first load can run before the VPN
+  // is up, and the error used to stay until someone pressed reload. A failed
+  // load is tried again after each of these waits (the last one repeats).
+  static const defaultRetryDelays = [
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(minutes: 1),
+    Duration(minutes: 5),
+  ];
 
-  Future<void> refresh() async {
+  /// The guide is a big download, so a guide that keeps failing slows down more.
+  static const defaultGuideRetryDelays = [...defaultRetryDelays, Duration(minutes: 30)];
+
+  final List<Duration> retryDelays;
+  final List<Duration> guideRetryDelays;
+
+  /// Whether failed loads should be retried, asked again before each retry
+  /// (true only for the service being watched). Null: never retry.
+  bool Function()? retryWhile;
+  Timer? _retry;
+  Timer? _guideRetry;
+  int _fails = 0;
+  int _guideFails = 0;
+
+  Catalog(
+    this.source, {
+    required this.cacheDir,
+    this.retryWhile,
+    this.retryDelays = defaultRetryDelays,
+    this.guideRetryDelays = defaultGuideRetryDelays,
+  });
+
+  Timer? _retryLater(String what, List<Duration> delays, int fails, void Function() run) {
+    if (!(retryWhile?.call() ?? false)) return null;
+    final wait = delays[fails < delays.length ? fails : delays.length - 1];
+    log('$what: trying again in ${wait.inSeconds}s');
+    return Timer(wait, () {
+      if (retryWhile?.call() ?? false) run();
+    });
+  }
+
+  /// Error text for the log, without the provider's host name.
+  static String _forLog(String e) => e.replaceFirst(RegExp(r'^Server \S+ answered'), 'Server answered');
+
+  Future<void> refresh({bool isRetry = false}) async {
     if (loading) return;
+    _retry?.cancel();
+    if (!isRetry) _fails = 0;
     loading = true;
     error = null;
     try {
@@ -58,14 +102,17 @@ class Catalog {
       _index = [for (final c in lib.channels) SearchableChannel(c, names[c.categoryId] ?? '')];
       _short.clear();
       loadedAt = DateTime.now();
+      _fails = 0;
       log('playlist loaded: ${lib.channels.length} channels, ${lib.categories.length} groups');
     } catch (e) {
       error = redactUrls(describeError(e), '');
-      log('playlist failed: $error');
+      log('playlist failed: ${_forLog(error!)}');
+      _retry = _retryLater('playlist', retryDelays, _fails++, () => refresh(isRetry: true));
     } finally {
       loading = false;
     }
-    unawaited(_loadGuide());
+    // A failed retry doesn't download the guide for the old list again.
+    if (error == null || !isRetry) unawaited(_loadGuide());
   }
 
   static final _safeId = RegExp(r'^[A-Za-z0-9_-]{1,40}$');
@@ -95,20 +142,25 @@ class Catalog {
     );
   }
 
-  Future<void> _loadGuide() async {
+  Future<void> _loadGuide({bool isRetry = false}) async {
     final lib = library;
-    if (lib == null) return;
+    if (lib == null || guideLoading) return;
+    _guideRetry?.cancel();
+    if (!isRetry) _guideFails = 0;
     final url = source.guideUrl(lib);
     final ids = {for (final c in lib.channels) if (c.epgId != null) c.epgId!.toLowerCase()};
     if (url == null || ids.isEmpty) return;
     guideLoading = true;
     guideError = null;
     try {
-      _guide = await loadXmltv(url, ids);
+      _guide = await loadXmltv(url, ids).timeout(const Duration(minutes: 10));
+      _guideFails = 0;
       log('guide loaded: ${_guide.length} channels with programmes');
     } catch (e) {
       guideError = redactUrls(describeError(e), '');
-      log('guide failed: $guideError');
+      log('guide failed: ${_forLog(guideError!)}');
+      _guideRetry = _retryLater(
+          'guide', guideRetryDelays, _guideFails++, () => _loadGuide(isRetry: true));
     } finally {
       guideLoading = false;
     }

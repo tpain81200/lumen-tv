@@ -54,8 +54,13 @@ class Services {
 
   SourceConfig get activeConfig => configs.firstWhere((c) => c.id == activeId);
 
-  Catalog get catalog => _catalogs.putIfAbsent(
-      activeId, () => Catalog(sourceFromConfig(activeConfig), cacheDir: cacheDir));
+  Catalog get catalog {
+    final id = activeId;
+    return _catalogs.putIfAbsent(
+        id,
+        () => Catalog(sourceFromConfig(activeConfig),
+            cacheDir: cacheDir, retryWhile: () => activeId == id));
+  }
 
   PrefsStore get prefs => _prefs[activeId]!;
 
@@ -125,7 +130,10 @@ class Services {
     log('service switched to ${activeConfig.name}');
     await _writeJson(_activeFile, {'id': id});
     final c = catalog;
-    if (c.library == null && !c.loading) unawaited(c.refresh());
+    // Retries stop while another service is watched, so pick up a failed load here.
+    if ((c.library == null || c.error != null || c.guideError != null) && !c.loading) {
+      unawaited(c.refresh());
+    }
     return true;
   }
 
@@ -201,7 +209,7 @@ class Services {
       return (null, 'Could not load that service: $why');
     }
     _custom.add(c);
-    _catalogs[id] = cat;
+    _catalogs[id] = cat..retryWhile = () => activeId == id;
     await _saveCustom();
     log('service added: $name (${cat.library!.channels.length} channels)');
     return (id, null);
