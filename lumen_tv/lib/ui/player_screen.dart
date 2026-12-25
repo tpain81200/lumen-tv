@@ -123,6 +123,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _showOverlay() {
     if (!_overlay) _shownAt = DateTime.now();
     setState(() => _overlay = true);
+    _scheduleHide();
+  }
+
+  void _scheduleHide() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 5), () {
       if (mounted) setState(() => _overlay = false);
@@ -212,9 +216,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         child: MouseRegion(
           // On computers, moving the mouse brings the info bar back.
           // Only a real mouse: phones report a tap as a brief hover too.
+          // The pointer goes away with it. Browsers can report a "move" of
+          // nothing when the pointer changes; that doesn't count.
+          cursor: _overlay ? MouseCursor.defer : SystemMouseCursors.none,
           onHover: (e) {
-            if (e.kind != PointerDeviceKind.mouse) return;
-            if (!_overlay) _showOverlay();
+            if (e.kind != PointerDeviceKind.mouse || e.delta == Offset.zero) return;
+            _overlay ? _scheduleHide() : _showOverlay();
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,

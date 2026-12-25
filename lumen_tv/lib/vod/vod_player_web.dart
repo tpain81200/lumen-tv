@@ -9,6 +9,7 @@ import '../playback.dart';
 import '../server_api.dart';
 import '../sources/net.dart';
 import 'vod_data.dart';
+import 'vod_recovery.dart';
 
 @JS('Hls')
 extension type _Hls._(JSObject _) implements JSObject {
@@ -17,6 +18,7 @@ extension type _Hls._(JSObject _) implements JSObject {
   external void loadSource(String url);
   external void attachMedia(web.HTMLVideoElement video);
   external void recoverMediaError();
+  external void stopLoad();
   external void destroy();
   external void on(String event, JSFunction callback);
 }
@@ -38,6 +40,8 @@ class VodPlayer extends ChangeNotifier {
   Timer? _save;
   Timer? _tick;
   int _token = 0;
+  final _recovery = VodRecovery();
+  Timer? _again; // starting again soon
   int _offset = 0; // seconds into the film where the current stream starts
 
   VodPlayRequest? request;
@@ -92,6 +96,7 @@ class VodPlayer extends ChangeNotifier {
       final p = Duration(milliseconds: ((_offset + _el.currentTime) * 1000).round());
       if (p.inSeconds != position.inSeconds) {
         position = p;
+        _recovery.playedTo(p);
         notifyListeners();
       }
       final d = _el.duration;
@@ -122,6 +127,7 @@ class VodPlayer extends ChangeNotifier {
 
   Future<void> open(VodPlayRequest r) async {
     _saveNow();
+    _recovery.reset();
     request = r;
     ended = false;
     final known = r.episode?.length ?? (r.details?.dur ?? r.details?.duration ?? 0);
@@ -133,9 +139,13 @@ class VodPlayer extends ChangeNotifier {
     final r = request;
     if (r == null) return;
     final token = ++_token;
+    _again?.cancel();
     loading = true;
     error = null;
     position = Duration(seconds: at);
+    // What was on is over: don't let the rest of it play on behind.
+    _hls?.stopLoad();
+    _el.pause();
     notifyListeners();
     try {
       final s = await repo.play(r, clientId: live.clientId, hls: true, start: at);
@@ -162,19 +172,36 @@ class VodPlayer extends ChangeNotifier {
     }
   }
 
+  /// Starts again where it broke off; shows a message if that keeps failing.
+  void _recover() {
+    if (loading) return;
+    final wait = _recovery.next(position);
+    if (wait == null) {
+      _set(() => error = 'Playback stopped. Press OK to try again.');
+      return;
+    }
+    _saveNow();
+    final token = ++_token;
+    _set(() => loading = true);
+    _again = Timer(wait, () {
+      if (token == _token) unawaited(_start(position.inSeconds));
+    });
+  }
+
   void _load(String url, int token) {
     _hls?.destroy();
     _hls = null;
     if (_Hls.isSupported()) {
       final hls = _Hls({'startPosition': 0, 'maxBufferLength': 60}.jsify());
+      var mediaErrors = 0;
       hls.on(
           'hlsError',
           ((JSString _, _HlsError data) {
             if (token != _token || !data.fatal) return;
-            if (data.type == 'mediaError') {
+            if (data.type == 'mediaError' && mediaErrors++ < 2) {
               hls.recoverMediaError();
             } else {
-              _set(() => error = 'Playback stopped. Press OK to try again.');
+              _recover();
             }
           }).toJS);
       hls.loadSource(url);
@@ -236,6 +263,7 @@ class VodPlayer extends ChangeNotifier {
   Future<void> close() async {
     _saveNow();
     _token++;
+    _again?.cancel();
     _ping?.cancel();
     _save?.cancel();
     _tick?.cancel();

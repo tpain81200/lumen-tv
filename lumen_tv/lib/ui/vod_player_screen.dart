@@ -16,8 +16,8 @@ import 'vod_widgets.dart';
 
 /// Full-screen movie/episode player.
 /// OK: play/pause. Left/Right: skip back/forward (hold to go faster; it jumps
-/// when you let go). Up: show the bar. Down: audio, subtitles, next episode.
-/// Back: close (where you were is saved).
+/// when you let go). Up: show the bar, then audio, subtitles, next episode.
+/// Down: put them away. Back: the same, then close (where you were is saved).
 class VodPlayerScreen extends StatefulWidget {
   final VodPlayRequest request;
   const VodPlayerScreen({super.key, required this.request});
@@ -334,8 +334,15 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
           autofocus: true,
           onKeyEvent: _onKey,
           child: MouseRegion(
+            // The pointer goes away with the controls; moving it brings both back.
+            cursor: _overlay ? MouseCursor.defer : SystemMouseCursors.none,
             onHover: (e) {
-              if (e.kind == PointerDeviceKind.mouse && !_overlay) _showOverlay();
+              if (e.kind != PointerDeviceKind.mouse || e.delta == Offset.zero) return;
+              if (!_overlay) {
+                _showOverlay();
+              } else if (_target == null) {
+                _scheduleHide();
+              }
             },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -549,7 +556,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
               const SizedBox(width: 12),
               ExcludeFocus(
                 child: IconButton(
-                  tooltip: 'Audio, subtitles and more (Down)',
+                  tooltip: 'Audio, subtitles and more (Up)',
                   onPressed: _options,
                   icon: const Icon(Icons.tune_rounded),
                 ),
@@ -570,7 +577,7 @@ class _VodPlayerScreenState extends State<VodPlayerScreen> {
               const Padding(
                 padding: EdgeInsets.only(top: 6),
                 child: Text(
-                    'OK  play / pause      ◀ ▶  skip (hold to go faster)      ▼  audio & subtitles',
+                    'OK  play / pause      ◀ ▶  skip (hold to go faster)      ▲  audio & subtitles',
                     style: Ui.caption),
               ),
           ]),

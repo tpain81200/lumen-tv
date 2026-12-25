@@ -8,6 +8,7 @@ import '../playback.dart';
 import '../server_api.dart';
 import '../sources/net.dart';
 import 'vod_data.dart';
+import 'vod_recovery.dart';
 
 /// Plays a movie or episode in the app's one video player (mpv), which it
 /// borrows from live TV for as long as it is open. mpv reads the file through
@@ -22,6 +23,9 @@ class VodPlayer extends ChangeNotifier {
   Timer? _save;
   int _token = 0;
   AppLifecycleListener? _life;
+  final _recovery = VodRecovery();
+  Timer? _check; // is it really stuck?
+  Timer? _again; // starting again soon
 
   VodPlayRequest? request;
   bool loading = false;
@@ -46,6 +50,7 @@ class VodPlayer extends ChangeNotifier {
         if (loading) return;
         final changed = d.inSeconds != position.inSeconds;
         position = d;
+        _recovery.playedTo(d);
         if (changed) notifyListeners();
       }),
       _p.stream.duration.listen((d) {
@@ -65,14 +70,23 @@ class VodPlayer extends ChangeNotifier {
       }),
       _p.stream.completed.listen((done) {
         if (!done || loading || request == null) return;
+        if (VodRecovery.endedEarly(position, duration)) {
+          _recover('Playback stopped before the end.');
+          return;
+        }
         ended = true;
         _saveNow(finished: true);
         notifyListeners();
       }),
       _p.stream.error.listen((e) {
         if (loading || request == null) return;
-        error = 'Playback stopped ($e).';
-        notifyListeners();
+        // mpv also reports things it gets past by itself, like one damaged
+        // frame. Only act if the picture is really stuck.
+        if (e.startsWith('Failed to open')) {
+          _recover('It could not be opened.');
+        } else {
+          _checkStuck('Playback stopped ($e).');
+        }
       }),
       _p.stream.tracks.listen((t) {
         _audio = [
@@ -104,6 +118,47 @@ class VodPlayer extends ChangeNotifier {
     });
   }
 
+  void _checkStuck(String message, [int waits = 0]) {
+    if (_check?.isActive ?? false) return;
+    final at = position;
+    final token = _token;
+    _check = Timer(const Duration(seconds: 6), () {
+      if (token != _token || loading || ended || error != null || request == null) return;
+      if (position != at || !playing) return; // carried on, or paused
+      if (buffering && waits < 4) {
+        _checkStuck(message, waits + 1); // still waiting for data
+      } else {
+        _recover(message);
+      }
+    });
+  }
+
+  /// Starts again where it broke off; shows [message] if that keeps failing.
+  void _recover(String message) {
+    final r = request;
+    if (r == null || loading) return;
+    final wait = _recovery.next(position);
+    if (wait == null) {
+      error = message;
+      notifyListeners();
+      return;
+    }
+    _saveNow();
+    final token = ++_token;
+    loading = true;
+    notifyListeners();
+    _again = Timer(wait, () {
+      if (token == _token) unawaited(_open(r, position.inSeconds));
+    });
+  }
+
+  /// How long mpv waits for data. The server may need a while to get through
+  /// to the provider; the player's own 5 seconds are for live TV.
+  Future<void> _patience(int seconds) async {
+    final p = _p.platform;
+    if (p is NativePlayer) await p.setProperty('network-timeout', '$seconds');
+  }
+
   static String _name(String? title, String? lang, String? channels, int i) {
     final parts = [
       if (title != null && title.trim().isNotEmpty) title.trim(),
@@ -116,23 +171,31 @@ class VodPlayer extends ChangeNotifier {
   Widget view({BoxFit fit = BoxFit.contain}) =>
       Video(controller: _video, controls: NoVideoControls, fit: fit);
 
-  Future<void> open(VodPlayRequest r) async {
-    final token = ++_token;
+  Future<void> open(VodPlayRequest r) {
     _saveNow();
+    _recovery.reset();
+    final known = r.episode?.length ?? (r.details?.dur ?? r.details?.duration ?? 0);
+    duration = Duration(seconds: known);
+    return _open(r, r.startAt);
+  }
+
+  Future<void> _open(VodPlayRequest r, int startAt) async {
+    final token = ++_token;
+    _check?.cancel();
+    _again?.cancel();
     request = r;
     loading = true;
     ended = false;
     error = null;
     playing = false;
-    position = Duration(seconds: r.startAt);
-    final known = r.episode?.length ?? (r.details?.dur ?? r.details?.duration ?? 0);
-    duration = Duration(seconds: known);
+    position = Duration(seconds: startAt);
     notifyListeners();
     try {
       final s = await repo.play(r, clientId: live.clientId);
       if (token != _token) return;
+      await _patience(40);
       await _p.open(Media(s.url,
-          httpHeaders: s.headers, start: r.startAt > 5 ? Duration(seconds: r.startAt) : null));
+          httpHeaders: s.headers, start: startAt > 5 ? Duration(seconds: startAt) : null));
       if (token != _token) return;
       await _p.setSubtitleTrack(live.subtitlesOn ? SubtitleTrack.auto() : SubtitleTrack.no());
       loading = false;
@@ -203,11 +266,14 @@ class VodPlayer extends ChangeNotifier {
     _saveNow();
     _ping?.cancel();
     _save?.cancel();
+    _check?.cancel();
+    _again?.cancel();
     _life?.dispose();
     for (final s in _subs) {
       await s.cancel();
     }
     request = null;
+    unawaited(_patience(5));
     live.giveBack(); // also tells the server this device left
   }
 }

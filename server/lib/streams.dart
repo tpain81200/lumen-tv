@@ -5,8 +5,11 @@ import 'dart:math';
 
 import 'package:lumen_core/models.dart';
 import 'package:lumen_core/sources/net.dart';
+import 'package:shelf/shelf.dart';
+import 'package:shelf/shelf_io.dart' as io;
 
 import 'catalog.dart' show log;
+import 'provider_file.dart';
 
 sealed class WatchResult {}
 
@@ -42,15 +45,17 @@ class StreamSession {
   /// Movies and episodes: never shared, and kept while their viewer pings.
   final bool vod;
 
-  /// Pass-through sessions: the provider address the app's requests go to.
-  final String? proxyUrl;
+  /// Movies and episodes: the file at the provider. The app's requests are
+  /// answered from it, or the converter reads it.
+  final ProviderFile? file;
 
   final Map<String, DateTime> viewers = {};
   final List<String> _errTail = [];
 
-  /// Cleanup to run when the session stops (closes pass-through connections).
-  final List<void Function()> onStop = [];
   bool ended = false;
+
+  /// A converted movie that hasn't produced anything to play yet.
+  bool starting = false;
 
   /// A movie's converter finished the whole file (the segments stay).
   bool complete = false;
@@ -61,7 +66,7 @@ class StreamSession {
   bool paused = false;
   DateTime lastViewerAt = DateTime.now();
 
-  StreamSession(this.id, this.channel, this.dir, this.process, {this.vod = false, this.proxyUrl}) {
+  StreamSession(this.id, this.channel, this.dir, this.process, {this.vod = false, this.file}) {
     final p = process;
     if (p == null) return;
     p.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
@@ -70,7 +75,8 @@ class StreamSession {
     });
     p.stdout.drain<void>();
     p.exitCode.then((code) {
-      if (vod && code == 0) {
+      // Stopped before it began, ffmpeg also exits with 0: that isn't a finished movie.
+      if (vod && code == 0 && playlist.existsSync()) {
         complete = true;
         return;
       }
@@ -79,12 +85,16 @@ class StreamSession {
     });
   }
 
-  String get errorText => _errTail.isEmpty ? 'The stream stopped.' : _errTail.join('\n');
+  String get errorText => file?.problem ?? (_errTail.isEmpty ? 'The stream stopped.' : _errTail.join('\n'));
+
+  /// A movie's converter may be waiting for data and slow to stop when asked
+  /// nicely; nothing it wrote is kept, so it doesn't have to be.
+  ProcessSignal get stopSignal => vod ? ProcessSignal.sigkill : ProcessSignal.sigterm;
 
   File get playlist => File('${dir.path}/index.m3u8');
 
   Future<bool> playlistReady() async {
-    if (proxyUrl != null) return true;
+    if (process == null) return true; // passed straight through
     if (!await playlist.exists()) return false;
     final text = await playlist.readAsString();
     return text.contains('.ts');
@@ -100,16 +110,25 @@ class StreamManager {
   final StartProcess start;
   final Duration viewerTimeout;
   final Duration readyTimeout;
+
+  /// Movies may first have to wait for the provider to free the connection.
+  final Duration vodReadyTimeout;
+  final List<Duration> vodRetryDelays;
   final DateTime Function() now;
   StreamSession? current;
   Future<void> _lock = Future.value();
   Timer? _sweeper;
+
+  /// The index of the movie watched last, so skipping in it is quick.
+  FileEnds? _ends;
 
   StreamManager({
     required this.hlsRoot,
     required this.start,
     this.viewerTimeout = const Duration(seconds: 25),
     this.readyTimeout = const Duration(seconds: 25),
+    this.vodReadyTimeout = const Duration(seconds: 45),
+    this.vodRetryDelays = ProviderFile.defaultRetryDelays,
     this.maxAhead = 30,
     DateTime Function()? clock,
   }) : now = clock ?? DateTime.now;
@@ -142,7 +161,18 @@ class StreamManager {
         }
       });
 
-  Future<WatchResult> watch(Channel ch, String clientId) => _locked(() async {
+  /// [clientId] is moving on: if they alone are waiting for a movie to start,
+  /// stop waiting for it, so what they do next isn't held up.
+  void _giveUpStarting(String clientId) {
+    final s = current;
+    if (s == null || !s.starting || !s.viewers.containsKey(clientId) || s.viewers.length > 1) return;
+    s.file?.close(readerLeaving: s.process != null);
+    s.process?.kill(s.stopSignal);
+  }
+
+  Future<WatchResult> watch(Channel ch, String clientId) {
+    _giveUpStarting(clientId);
+    return _locked(() async {
         final s = current;
         if (s != null && !s.ended) {
           _prune(s);
@@ -156,12 +186,14 @@ class StreamManager {
         await _stop();
         return _start(ch, clientId);
       });
+  }
 
   /// A movie or episode for [clientId] alone. [start] converts it (browsers,
   /// from a start time); without it the app's requests are passed straight
   /// to the provider. Refused while someone else is watching something.
-  Future<WatchResult> watchVod(Channel item, String clientId, {StartProcess? start}) =>
-      _locked(() async {
+  Future<WatchResult> watchVod(Channel item, String clientId, {StartProcess? start}) {
+    _giveUpStarting(clientId);
+    return _locked(() async {
         final s = current;
         if (s != null && !s.ended) {
           _prune(s);
@@ -171,8 +203,11 @@ class StreamManager {
         await _stop();
         final id = _randomId();
         final dir = Directory('$hlsRoot/$id');
+        final file = ProviderFile(item.url, item.name,
+            retryDelays: vodRetryDelays,
+            ends: _ends = _ends?.url == item.url ? _ends : FileEnds(item.url));
         if (start == null) {
-          final v = StreamSession(id, item, dir, null, vod: true, proxyUrl: item.url);
+          final v = StreamSession(id, item, dir, null, vod: true, file: file);
           v.viewers[clientId] = now();
           current = v;
           log('playing ${item.name}');
@@ -181,19 +216,45 @@ class StreamManager {
         await dir.create(recursive: true);
         final Process proc;
         try {
-          proc = await start(item, dir);
+          final from = Channel(
+              id: item.id,
+              number: item.number,
+              name: item.name,
+              url: await _relayUrl(id, file),
+              categoryId: item.categoryId);
+          proc = await start(from, dir);
         } catch (e) {
+          file.close();
+          _relayed = null;
           await _deleteDir(dir);
           return WatchFailed('Could not start: $e');
         }
-        final v = StreamSession(id, item, dir, proc, vod: true);
+        final v = StreamSession(id, item, dir, proc, vod: true, file: file)..starting = true;
         v.viewers[clientId] = now();
         current = v;
         log('playing ${item.name} (converted)');
-        final r = await _waitReady(v);
+        final r = await _waitReady(v, vodReadyTimeout);
+        v.starting = false;
         if (r is WatchFailed) await _stop();
         return r;
       });
+  }
+
+  // The converter reads the movie from here instead of from the provider, so
+  // it gets [ProviderFile]'s patience too. Only this machine can reach it,
+  // and only by the session's random id.
+  HttpServer? _relay;
+  (String, ProviderFile)? _relayed;
+
+  Future<String> _relayUrl(String id, ProviderFile file) async {
+    final server = _relay ??= await io.serve((Request r) {
+      final now = _relayed;
+      if (now == null || r.url.path != now.$1) return Response(410);
+      return now.$2.open(r.headers['range'], contentType: 'application/octet-stream');
+    }, InternetAddress.loopbackIPv4, 0);
+    _relayed = (id, file);
+    return 'http://127.0.0.1:${server.port}/$id';
+  }
 
   /// Keeps [clientId] counted as watching whatever is on (movie players
   /// ping while open, paused or not). False if they aren't on it any more.
@@ -257,12 +318,15 @@ class StreamManager {
     return true;
   }
 
-  Future<void> leave(String clientId) => _locked(() async {
-        final s = current;
-        if (s == null) return;
-        s.viewers.remove(clientId);
-        if (s.viewers.isEmpty) await _stop();
-      });
+  Future<void> leave(String clientId) {
+    _giveUpStarting(clientId);
+    return _locked(() async {
+      final s = current;
+      if (s == null) return;
+      s.viewers.remove(clientId);
+      if (s.viewers.isEmpty) await _stop();
+    });
+  }
 
   Directory? sessionDir(String sessionId) {
     final s = current;
@@ -300,29 +364,26 @@ class StreamManager {
     return r;
   }
 
-  Future<WatchResult> _waitReady(StreamSession s) async {
-    final deadline = DateTime.now().add(readyTimeout);
+  Future<WatchResult> _waitReady(StreamSession s, [Duration? limit]) async {
+    final wait = limit ?? readyTimeout;
+    final deadline = DateTime.now().add(wait);
     while (DateTime.now().isBefore(deadline)) {
       if (await s.playlistReady()) return WatchOk(s.id);
       if (s.ended) return WatchFailed(s.errorText);
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
-    return WatchFailed('The channel did not start within ${readyTimeout.inSeconds} seconds.');
+    return WatchFailed('${s.vod ? 'It' : 'The channel'} did not start within ${wait.inSeconds} seconds.');
   }
 
   Future<void> _stop() async {
     final s = current;
     if (s == null) return;
     current = null;
-    for (final f in s.onStop) {
-      try {
-        f();
-      } catch (_) {}
-    }
+    s.file?.close(readerLeaving: s.process != null);
     final p = s.process;
     if (p != null && !s.ended && !s.complete) {
       if (s.paused) p.kill(ProcessSignal.sigcont);
-      p.kill(ProcessSignal.sigterm);
+      p.kill(s.stopSignal);
       await p.exitCode.timeout(const Duration(seconds: 5), onTimeout: () {
         p.kill(ProcessSignal.sigkill);
         return -9;
@@ -336,9 +397,10 @@ class StreamManager {
   /// at once instead of holding the queue for up to [readyTimeout].
   Future<void> stopAll() {
     final s = current;
+    s?.file?.close(readerLeaving: s.process != null);
     if (s != null && !s.ended && !s.complete) {
       if (s.paused) s.process?.kill(ProcessSignal.sigcont);
-      s.process?.kill(ProcessSignal.sigterm);
+      s.process?.kill(s.stopSignal);
     }
     return _locked(_stop);
   }
@@ -347,6 +409,7 @@ class StreamManager {
     _sweeper?.cancel();
     _pacer?.cancel();
     await _locked(_stop);
+    await _relay?.close(force: true);
   }
 
   static Future<void> _deleteDir(Directory d) async {
@@ -388,12 +451,11 @@ StartProcess ffmpegStarter(String ffmpeg) => (Channel ch, Directory dir) {
     };
 
 /// Browsers: a movie or episode from [startSecs], video as-is, audio to AAC,
-/// written as one growing HLS playlist (see [StreamManager.pace]).
+/// written as one growing HLS playlist (see [StreamManager.pace]). It reads the
+/// file through the server itself, which deals with the provider.
 StartProcess ffmpegVodStarter(String ffmpeg, int startSecs) => (Channel item, Directory dir) =>
     Process.start(ffmpeg, [
       '-hide_banner', '-loglevel', 'error', '-nostdin',
-      '-user_agent', userAgent,
-      '-reconnect', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '5',
       if (startSecs > 0) ...['-ss', '$startSecs'],
       '-i', item.url,
       '-map', '0:v:0?', '-map', '0:a:0?',

@@ -302,81 +302,28 @@ extension VodRoutes on Api {
       return Response.notFound('');
     }
     final s = streams.current;
-    final upstream = s?.proxyUrl;
-    if (s == null || s.id != parts[0] || upstream == null || !streams.ping(parts[1])) {
+    final source = s?.file;
+    if (s == null ||
+        s.id != parts[0] ||
+        source == null ||
+        s.process != null ||
+        !streams.ping(parts[1])) {
       return Response(410, body: 'stream ended');
     }
     final cid = parts[1];
-    final client = HttpClient()
-      ..userAgent = userAgent
-      ..connectionTimeout = const Duration(seconds: 15)
-      ..idleTimeout = const Duration(seconds: 5);
-    var closed = false;
-    void close() {
-      if (closed) return;
-      closed = true;
-      s.onStop.remove(close);
-      client.close(force: true);
-    }
-
-    s.onStop.add(close);
-    try {
-      final req = await client.getUrl(Uri.parse(upstream));
-      req.followRedirects = true;
-      req.maxRedirects = 5;
-      final range = r.headers['range'];
-      if (range != null && _rangeRe.hasMatch(range)) req.headers.set(HttpHeaders.rangeHeader, range);
-      final res = await req.close().timeout(const Duration(seconds: 30));
-      if (res.statusCode != 200 && res.statusCode != 206) {
-        close();
-        log('provider answered ${res.statusCode} for ${s.channel.name}');
-        return Response(502, body: 'The provider answered ${res.statusCode}.');
-      }
-      final headers = <String, String>{
-        'content-type': _videoType(file.group(1)!),
-        'accept-ranges': 'bytes',
-        'cache-control': 'no-store',
-        if (res.contentLength >= 0) 'content-length': '${res.contentLength}',
-        if (res.headers.value(HttpHeaders.contentRangeHeader) != null)
-          'content-range': res.headers.value(HttpHeaders.contentRangeHeader)!,
-      };
-      StreamSubscription<List<int>>? sub;
-      var lastPing = DateTime.now();
-      late final StreamController<List<int>> out;
-      out = StreamController<List<int>>(
-        onListen: () {
-          sub = res.listen(
-            (data) {
-              out.add(data);
-              final t = DateTime.now();
-              if (t.difference(lastPing) > const Duration(seconds: 5)) {
-                lastPing = t;
-                streams.ping(cid);
-              }
-            },
-            onError: (Object _) {
-              close();
-              out.close();
-            },
-            onDone: () {
-              close();
-              out.close();
-            },
-            cancelOnError: true,
-          );
-        },
-        onPause: () => sub?.pause(),
-        onResume: () => sub?.resume(),
-        onCancel: () async {
-          close();
-          await sub?.cancel();
-        },
-      );
-      return Response(res.statusCode, body: out.stream, headers: headers);
-    } catch (e) {
-      close();
-      return Response(502, body: 'Could not reach the provider.');
-    }
+    final range = r.headers['range'];
+    var lastPing = DateTime.now();
+    return source.open(
+      range != null && _rangeRe.hasMatch(range) ? range : null,
+      contentType: _videoType(file.group(1)!),
+      onData: () {
+        final t = DateTime.now();
+        if (t.difference(lastPing) > const Duration(seconds: 5)) {
+          lastPing = t;
+          streams.ping(cid);
+        }
+      },
+    );
   }
 
   static String _videoType(String ext) => switch (ext) {
