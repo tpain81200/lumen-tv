@@ -37,6 +37,31 @@ void main() {
     expect(topicsOf(lib)[Topic.news], isNull);
   });
 
+  test('suggested channels: followed shows, then lately watched, then a mix', () {
+    Channel c(String id, String name, String cat, {bool guide = true}) =>
+        Channel(id: id, number: 1, name: name, url: '', categoryId: cat, epgId: guide ? id : null);
+    final lib = Library(const [
+      Category('1', 'US| News'),
+      Category('2', 'US| Sports'),
+      Category('3', 'UK| Sports'),
+    ], [
+      c('fav', 'US| CNN', '1'),
+      c('fav4k', 'US| CNN 4K', '1'),
+      c('n1', 'US| Fox News', '1'),
+      c('n2', 'US| MSNBC', '1'),
+      c('s0', 'US| ESPN U', '2', guide: false),
+      c('s1', 'US| ESPN', '2'),
+      c('s1hd', 'US| ESPN HD', '2'),
+      c('s2', 'US| FS1', '2'),
+      c('u1', 'UK| Sky Sports', '3'),
+    ]);
+    final got = suggestChannels(lib, topicsOf(lib, likedChannels: {'fav', 'n2'}),
+        favourites: ['fav'], recent: ['fav', 'n2'], showing: [lib.channels.last]);
+    expect(got.map((x) => x.id), ['u1', 'n2', 'n1', 's1', 's2']);
+    // Nothing known about the viewer yet: still something to show.
+    expect(suggestChannels(lib, const {}).map((x) => x.id), ['fav', 'n1', 'n2', 's1', 's2', 'u1']);
+  });
+
   test('the same show under different listings', () {
     expect(isShow('Jeopardy!', 'Jeopardy! (New)'), isTrue);
     expect(isShow('NFL Football', 'NFL Football: Bears at Packers'), isTrue);

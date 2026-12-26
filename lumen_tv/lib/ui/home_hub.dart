@@ -6,9 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../app_state.dart';
 import '../models.dart';
-import '../my_tv.dart';
 import '../vod/vod_data.dart';
-import 'programme_sheet.dart';
 import 'shell.dart';
 import 'tv_widgets.dart';
 import 'vod_browse_screen.dart' show openTitle;
@@ -23,8 +21,8 @@ class _Spot {
 }
 
 /// Home: what's on now in the big preview (the channel playing, or a
-/// favourite), then rows: favourite channels with what they're showing, the
-/// shows you follow, what's on by topic, and popular movies and series. The preview follows
+/// favourite), then rows: favourite channels with what they're showing,
+/// suggested channels, and popular movies and series. The preview follows
 /// the remote; Up from the first row returns to Watch.
 class HomeHub extends StatefulWidget {
   const HomeHub({super.key});
@@ -49,6 +47,11 @@ class _HomeHubState extends State<HomeHub> {
 
   /// Channels whose listings Home has asked for (once each; the app keeps them).
   final Set<String> _guideAsked = {};
+
+  /// Suggested channels, kept as they are while Home is on screen so cards
+  /// don't move about; worked out again on each visit and when lists load.
+  List<Channel>? _suggested;
+  Object? _suggestedFor;
 
   @override
   void initState() {
@@ -76,6 +79,7 @@ class _HomeHubState extends State<HomeHub> {
     final active = TickerMode.of(context);
     if (active && (key != _vodFor || app.vodWatched.value != _seenWatched)) _loadVod();
     if (active && !_active) {
+      _suggested = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !TickerMode.of(context)) return;
         final l = _last;
@@ -170,50 +174,37 @@ class _HomeHubState extends State<HomeHub> {
     final favs = _favourites(app);
     final featured0 = _featured(app);
     _askGuide(app, [if (featured0 != null) featured0, ...favs]);
-    // What's on by topic: only channels the guide knows about.
-    final onNow = <Topic, List<Channel>>{};
-    for (final t in Topic.values) {
-      final l = app.topics[t] ?? const <Channel>[];
-      final some = l.where((c) => c.epgId != null).take(24).toList();
-      _askGuide(app, some);
-      final live = some.where((c) => app.nowOn(c, _now) != null).toList();
-      if (live.length >= 3) onNow[t] = live;
+    final basis = (app.topics, app.airings);
+    if (_suggested == null || _suggestedFor != basis) {
+      _suggestedFor = basis;
+      _suggested = app.suggestions();
     }
-    final mine = app.upcoming.take(12).toList();
+    _askGuide(app, _suggested!);
+    final suggested = _suggested!.where((c) => app.nowOn(c, _now) != null).take(20).toList();
     final hasFavs = app.channelsFor(AppState.favId).isNotEmpty;
     final w = compact ? 108.0 : 132.0;
+    const favHint = 'Hold OK on a channel to make it a favourite';
     final rows = <Widget>[
-      _ChannelRow(
-        label: hasFavs ? 'Favourite channels' : 'Channels',
-        hint: hasFavs ? null : 'Hold OK on a channel to make it a favourite',
-        channels: favs,
-        now: _now,
-        width: compact ? 200 : 236,
-        onSelect: (ch) => _watchChannel(ch, favs),
-        onFocus: (ch) => _spot.value = _Spot.channel(ch),
-      ),
-      if (mine.isNotEmpty)
+      if (hasFavs || suggested.isEmpty)
         _ChannelRow(
-          key: const ValueKey('shows'),
-          label: 'Your shows',
-          channels: [for (final a in mine) a.channel],
-          airings: mine,
+          key: const ValueKey('channels'),
+          label: hasFavs ? 'Favourite channels' : 'Channels',
+          hint: hasFavs ? null : favHint,
+          channels: favs,
           now: _now,
           width: compact ? 200 : 236,
-          onSelect: (_) {},
-          onSelectAiring: (a) => a.programme.isLiveAt(_now)
-              ? watchChannel(context, a.channel)
-              : showProgrammeSheet(context, a.channel, a.programme),
+          onSelect: (ch) => _watchChannel(ch, favs),
           onFocus: (ch) => _spot.value = _Spot.channel(ch),
         ),
-      for (final t in onNow.keys)
+      if (suggested.isNotEmpty)
         _ChannelRow(
-          key: ValueKey(t),
-          label: t.onNow,
-          channels: onNow[t]!,
+          key: const ValueKey('suggested'),
+          label: 'Suggested channels',
+          hint: hasFavs ? null : favHint,
+          channels: suggested,
           now: _now,
           width: compact ? 200 : 236,
-          onSelect: (ch) => _watchChannel(ch, app.channelsFor(t.id)),
+          onSelect: (ch) => _watchChannel(ch, suggested),
           onFocus: (ch) => _spot.value = _Spot.channel(ch),
         ),
       if (_movies != null && _movies!.popular.isNotEmpty)
@@ -567,15 +558,8 @@ class _ChannelRow extends StatefulWidget {
   final void Function(Channel) onSelect;
   final void Function(Channel) onFocus;
 
-  /// Showings of followed shows instead of what's on now (one per channel in
-  /// [channels]).
-  final List<Airing>? airings;
-  final void Function(Airing)? onSelectAiring;
-
   const _ChannelRow({
     super.key,
-    this.airings,
-    this.onSelectAiring,
     required this.label,
     this.hint,
     required this.channels,
@@ -632,14 +616,13 @@ class _ChannelRowState extends State<_ChannelRow> {
               separatorBuilder: (_, __) => const SizedBox(width: 16),
               itemBuilder: (context, i) {
                 final ch = widget.channels[i];
-                final a = widget.airings?[i];
-                final p = a?.programme ?? app.nowOn(ch, widget.now);
+                final p = app.nowOn(ch, widget.now);
                 final playing = app.playback.current?.id == ch.id;
                 return LiftCard(
                   width: w,
                   height: h,
                   lift: 1.06,
-                  onSelect: () => a == null ? widget.onSelect(ch) : widget.onSelectAiring?.call(a),
+                  onSelect: () => widget.onSelect(ch),
                   onLongSelect: () => app.toggleFavorite(ch),
                   onFocusChange: (f) {
                     if (!f) return;
@@ -672,13 +655,7 @@ class _ChannelRowState extends State<_ChannelRow> {
                               color: p == null ? Ui.faint : Ui.text)),
                       if (p != null) ...[
                         const SizedBox(height: 8),
-                        if (p.isLiveAt(widget.now))
-                          ProgressLine(p.progressAt(widget.now), height: 3)
-                        else
-                          Text(whenLabel(p, widget.now),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Ui.caption.copyWith(color: accent)),
+                        ProgressLine(p.progressAt(widget.now), height: 3),
                       ],
                     ]),
                   ),

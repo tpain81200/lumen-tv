@@ -733,6 +733,21 @@ class AppState extends ChangeNotifier {
   /// The channel watched before the one playing.
   Channel? get lastChannel => recentChannels.where((c) => c.id != playback.current?.id).firstOrNull;
 
+  /// What Home suggests. Made afresh on each call.
+  List<Channel> suggestions() {
+    final lib = library;
+    if (lib == null) return const [];
+    final now = DateTime.now();
+    return suggestChannels(lib, topics,
+        favourites: favorites.toList(),
+        recent: _recent,
+        pinnedGroups: favCategories.toList(),
+        showing: [
+          for (final a in upcoming)
+            if (a.programme.isLiveAt(now)) a.channel
+        ]);
+  }
+
   Map<Topic, List<Channel>>? _topics;
 
   /// Sports, news... from every group. Worked out once per channel list, so

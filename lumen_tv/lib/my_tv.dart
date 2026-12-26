@@ -1,18 +1,18 @@
 import 'dart:convert';
 
 import 'models.dart';
+import 'search.dart';
 import 'vod/vod_data.dart' show VodTitle;
 
 /// Topics that gather channels from every group they're in.
 enum Topic {
-  sports('Sports', 'Live sports'),
-  news('News', 'News on now'),
-  movies('Movies', 'Movies on TV now'),
-  kids('Kids', 'Kids & family on now');
+  sports('Sports'),
+  news('News'),
+  movies('Movies'),
+  kids('Kids');
 
   final String name_;
-  final String onNow;
-  const Topic(this.name_, this.onNow);
+  const Topic(this.name_);
 
   String get id => '__$name';
 }
@@ -85,6 +85,64 @@ Map<Topic, List<Channel>> topicsOf(Library lib,
     });
   }
   return out;
+}
+
+final _quality = RegExp(r'\b(?:u?hd|fhd|sd|4k|8k|hevc|h ?26[45]|raw|1080p?|720p?)\b');
+
+/// Channels to suggest on Home, best first: ones showing a followed show
+/// ([showing]), a few watched lately, then a mix taken in turn from the groups
+/// of the favourite, recent and pinned ones, and the [topics]. Favourites are
+/// left out (they have their own row), and so are channels without listings
+/// and other versions (HD, 4K) of one already there.
+List<Channel> suggestChannels(Library lib, Map<Topic, List<Channel>> topics,
+    {List<String> favourites = const [],
+    List<String> recent = const [],
+    List<Channel> showing = const [],
+    List<String> pinnedGroups = const [],
+    int limit = 60}) {
+  final byId = {for (final c in lib.channels) c.id: c};
+  String same(Channel c) => coreName(c.name).replaceAll(_quality, ' ').split(' ').join();
+  final out = <Channel>[];
+  final had = {
+    for (final id in favourites)
+      if (byId[id] case final c?) same(c)
+  };
+  bool add(Channel c) {
+    if (c.epgId == null || _divider.hasMatch(c.name) || !had.add(same(c))) return false;
+    out.add(c);
+    return true;
+  }
+
+  showing.forEach(add);
+  var lately = 0;
+  for (final id in recent) {
+    if (lately == 5) break;
+    if (byId[id] case final c? when add(c)) lately++;
+  }
+
+  final liked = <String, int>{for (final g in pinnedGroups) g: 2};
+  for (final id in [...favourites, ...recent]) {
+    if (byId[id] case final c?) liked[c.categoryId] = (liked[c.categoryId] ?? 0) + 1;
+  }
+  final inGroup = <String, List<Channel>>{};
+  for (final c in lib.channels) {
+    if (liked.containsKey(c.categoryId)) (inGroup[c.categoryId] ??= []).add(c);
+  }
+  final groups = inGroup.keys.toList()..sort((a, b) => liked[b]!.compareTo(liked[a]!));
+  final pools = [
+    for (final g in groups.take(6)) inGroup[g]!.iterator,
+    for (final l in topics.values) l.iterator,
+  ];
+  if (pools.isEmpty) pools.add(lib.channels.iterator);
+  while (pools.isNotEmpty && out.length < limit) {
+    pools.removeWhere((p) {
+      while (p.moveNext()) {
+        if (add(p.current)) return false;
+      }
+      return true;
+    });
+  }
+  return out.take(limit).toList();
 }
 
 // ------------------------------------------------------------------- shows

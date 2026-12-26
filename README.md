@@ -32,6 +32,8 @@ server" on the sign-in screen). Shared favourites, several services and the webs
   short pauses work. Remote: OK pauses, Left/Right skip (hold to go faster).
 - Quick guide over the picture (hold OK, or G on a keyboard): recent channels,
   favourites, topics and your group, with what's on now and next.
+- Home: favourites, suggested channels (from what you watch, pin and follow), and
+  popular movies and series.
 - My Shows: follow a show to see when it's on in the next 24 hours, and set
   reminders that pop up on every device that has the app open. In the guide,
   press OK on a later show, or hold OK on one that's on now.
