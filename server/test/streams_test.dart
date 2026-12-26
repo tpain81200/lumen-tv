@@ -170,6 +170,16 @@ void main() {
     final from = m2.playlistFor(r.sessionId, text, from: 17);
     expect(from, contains('#EXT-X-MEDIA-SEQUENCE:17\n#EXTINF:4.000000,\n${seg(17)}'));
     expect('#EXTINF'.allMatches(from).length, 3);
+    // Going back: the list also ends that far behind live, and grows with it.
+    List<String> segs(String t) =>
+        [for (final x in RegExp(r'seg_0*(\d+)\.ts').allMatches(t)) x.group(1)!];
+    final all = [for (final x in segs(text)) int.parse(x)];
+    final back = m2.playlistFor(r.sessionId, text, from: all.last - 6, hold: 5);
+    expect(segs(back), ['${all.last - 6}', '${all.last - 5}']);
+    expect(back, contains('#EXT-X-MEDIA-SEQUENCE:${all.last - 6}'));
+    final later = '$text#EXTINF:4,\nseg_${'${all.last + 1}'.padLeft(6, '0')}.ts\n';
+    expect(segs(m2.playlistFor(r.sessionId, later, from: all.last - 6, hold: 5)).length, 3);
+    expect(segs(m2.playlistFor(r.sessionId, text, from: all.last - 1, hold: 50)).length, 2);
     expect(m2.playlistFor(r.sessionId, text, from: 99), text);
     await m2.shutdown();
   });

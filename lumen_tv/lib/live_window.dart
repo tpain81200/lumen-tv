@@ -43,6 +43,14 @@ class LiveWindow {
     }
     return (first + (segments.length - n).clamp(0, segments.length), got);
   }
+
+  /// How many of the newest segments the server should leave out when playing
+  /// from segment [from], so that only two are there to begin with. (Players
+  /// start at the first one or three from the end, whichever is later.)
+  int holdFor(int from) {
+    final after = first + segments.length - 1 - from;
+    return after < liveSegments ? 0 : after - 1;
+  }
 }
 
 /// "4:05" or "1:02:03".

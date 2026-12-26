@@ -8,8 +8,8 @@ import 'package:go_router/go_router.dart';
 
 import '../app_state.dart';
 import '../models.dart';
-import '../my_tv.dart';
 import '../playback.dart';
+import 'guide_categories.dart';
 import 'programme_sheet.dart';
 import 'shell.dart';
 import 'tv_widgets.dart';
@@ -22,7 +22,8 @@ const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 /// Up/Down: channel. Left/Right: previous/next programme.
 /// OK: tune the preview to that channel; OK again on the playing channel: full
 /// screen. On a later show, or holding OK: about the show, reminders, following.
-/// Up from the first channel: the row of groups and topics.
+/// Up from the first channel, or Left when there's nothing earlier: the row of
+/// categories, which can be rearranged from its last button.
 /// CH+/CH- or Page Up/Down: a screen of channels. Home/Info: back to now.
 /// Back: what's playing, full screen. Hold Back: the tabs.
 ///
@@ -62,6 +63,7 @@ class _GuideScreenState extends State<GuideScreen> {
   final _scroll = ScrollController();
   final _gridFocus = FocusNode(debugLabel: 'guide-grid');
   final _selectedChip = FocusNode(debugLabel: 'guide-chip');
+  final _lastChip = FocusNode(debugLabel: 'guide-chip-edit');
   bool _active = false; // this page is the one on screen
   final Set<String> _requested = {};
   late final Timer _tick;
@@ -95,6 +97,7 @@ class _GuideScreenState extends State<GuideScreen> {
     _tick.cancel();
     _okHold?.cancel();
     _selectedChip.dispose();
+    _lastChip.dispose();
     _scroll.dispose();
     _gridFocus.dispose();
     super.dispose();
@@ -138,15 +141,16 @@ class _GuideScreenState extends State<GuideScreen> {
     _ensureRowVisible();
   }
 
-  void _moveTime(int dir) {
+  /// False if there's nothing that way.
+  bool _moveTime(int dir) {
     final list = _channels;
-    if (list.isEmpty) return;
+    if (list.isEmpty) return false;
     final l = _progs(list[_row]);
     final cur = _at(l, _cursor);
     // Nothing to browse before what's on now.
     if (dir < 0 &&
         ((cur != null && cur.isLiveAt(_now)) || (cur == null && !_cursor.isAfter(_now)))) {
-      return;
+      return false;
     }
     Programme? target;
     if (dir > 0) {
@@ -169,9 +173,9 @@ class _GuideScreenState extends State<GuideScreen> {
             ? _floor30(_cursor).add(const Duration(minutes: 30))
             : _floor30(_cursor.subtract(const Duration(minutes: 1))));
     if (next.isBefore(_earliest)) next = _earliest;
-    if (next.isAfter(_latest)) return;
+    if (next.isAfter(_latest)) return false;
     // Can't go any further back.
-    if (dir < 0 && !next.isBefore(_cursor) && target == null) return;
+    if (dir < 0 && !next.isBefore(_cursor) && target == null) return false;
 
     var view = _viewStart;
     final viewEnd = view.add(_span);
@@ -186,6 +190,7 @@ class _GuideScreenState extends State<GuideScreen> {
       _cursor = next;
       _viewStart = view;
     });
+    return true;
   }
 
   void _ensureRowVisible({bool center = false}) {
@@ -362,7 +367,10 @@ class _GuideScreenState extends State<GuideScreen> {
     } else if (k == LogicalKeyboardKey.arrowDown) {
       run(() => _moveRow(1));
     } else if (k == LogicalKeyboardKey.arrowLeft) {
-      run(() => _moveTime(-1));
+      // Left again at the start: up to the categories (not while held down).
+      if (active && !_moveTime(-1) && e is KeyDownEvent && _selectedChip.context != null) {
+        _selectedChip.requestFocus();
+      }
     } else if (k == LogicalKeyboardKey.arrowRight) {
       run(() => _moveTime(1));
     } else if (k == LogicalKeyboardKey.channelUp || k == LogicalKeyboardKey.pageUp) {
@@ -496,18 +504,13 @@ class _GuideScreenState extends State<GuideScreen> {
     return body;
   }
 
-  /// Everything, your lists, topics, the chosen group and pinned ones.
+  /// The viewer's categories, and the chosen group if it isn't one of them.
   Widget _chips(AppState app) {
     final sel = app.selectedCategory;
     final ids = <String, String>{
-      AppState.allId: 'All',
-      if (app.channelsFor(AppState.favId).isNotEmpty) AppState.favId: 'Favourites',
-      if (app.channelsFor(AppState.recentId).isNotEmpty) AppState.recentId: 'Recent',
-      for (final t in Topic.values)
-        if (app.topics[t] != null) t.id: t.name_,
-      if (!AppState.isBuiltIn(sel)) sel: app.categoryName(sel),
-      for (final p in app.favCategories.take(6))
-        if (app.channelsFor(p).isNotEmpty) p: app.categoryName(p),
+      for (final id in app.guideCategories)
+        if (app.channelsFor(id).isNotEmpty || id == AppState.allId) id: guideCategoryName(app, id),
+      if (app.channelsFor(sel).isNotEmpty) sel: guideCategoryName(app, sel),
     };
     final shown = ids.containsKey(sel) ? sel : AppState.allId;
     Widget chip(String label, bool on, VoidCallback onTap, {IconData? icon, FocusNode? node}) =>
@@ -521,19 +524,34 @@ class _GuideScreenState extends State<GuideScreen> {
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (_, e) {
+          // The row's ends are ends, whatever else is on the screen.
+          if (e is! KeyUpEvent) {
+            final at = FocusManager.instance.primaryFocus;
+            if (e.logicalKey == LogicalKeyboardKey.arrowRight && at == _lastChip ||
+                e.logicalKey == LogicalKeyboardKey.arrowLeft &&
+                    at == _selectedChip &&
+                    shown == ids.keys.first) {
+              return KeyEventResult.handled;
+            }
+          }
           if (e.logicalKey != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
           if (e is KeyDownEvent) _gridFocus.requestFocus();
           return KeyEventResult.handled;
         },
-        child: ListView(scrollDirection: Axis.horizontal, children: [
-          for (final e in ids.entries)
-            chip(e.value, e.key == shown, () {
-              app.selectCategory(e.key);
-              _gridFocus.requestFocus();
-            }, node: e.key == shown ? _selectedChip : null),
-          chip('All groups', false, () => ShellScope.of(context)?.pickGroup(),
-              icon: Icons.filter_list_rounded),
-        ]),
+        // Not a lazy list: the chosen one must be there to go to.
+        child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final e in ids.entries)
+                chip(e.value, e.key == shown, () {
+                  app.selectCategory(e.key);
+                  _gridFocus.requestFocus();
+                }, node: e.key == shown ? _selectedChip : null),
+              chip('All groups', false, () => ShellScope.of(context)?.pickGroup(),
+                  icon: Icons.filter_list_rounded),
+              chip('Edit', false, () => showGuideCategories(context),
+                  icon: Icons.tune_rounded, node: _lastChip),
+            ])),
       ),
     );
   }

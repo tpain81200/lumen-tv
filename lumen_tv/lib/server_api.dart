@@ -115,6 +115,18 @@ class ServerApi {
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
 
+  /// Makes a shared list exactly [ids]; returns the updated lists.
+  static Future<Map<String, dynamic>> replacePrefs(String kind, List<String> ids) async {
+    final r = await http
+        .post(_u('/api/prefs'),
+            headers: {...headers, 'content-type': 'application/json'},
+            body: jsonEncode({'kind': kind, 'all': ids}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode == 401) throw NeedsLogin();
+    if (r.statusCode != 200) throw FetchException('Server error ${r.statusCode}');
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
   /// Moves items in a shared list into [ids]' order; returns the updated lists.
   static Future<Map<String, dynamic>> reorderPrefs(String kind, List<String> ids) async {
     final r = await http

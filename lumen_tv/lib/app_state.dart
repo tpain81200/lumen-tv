@@ -65,6 +65,7 @@ class AppState extends ChangeNotifier {
   static const _directKey = 'directXtream';
 
   String get _favKey => direct ? 'directFavorites' : 'favorites';
+  String get _guideKey => direct ? 'directGuideGroups' : 'guideGroups';
   String get _pinKey => direct ? 'directFavCategories' : 'favCategories';
 
   void _loadLocalFavourites() {
@@ -74,6 +75,7 @@ class AppState extends ChangeNotifier {
     favCategories
       ..clear()
       ..addAll(_prefs.getStringList(_pinKey) ?? const []);
+    guideGroups = _prefs.getStringList(_guideKey) ?? const [];
     _loadShows();
     _recent
       ..clear()
@@ -262,7 +264,7 @@ class AppState extends ChangeNotifier {
       if (_recentShown.isNotEmpty) const Category(recentId, 'Recently watched'),
       for (final t in Topic.values)
         if (topics[t] != null) Category(t.id, t.name_),
-      ...cats.where((c) => favCategories.contains(c.id)),
+      ..._pinnedInOrder(cats),
       ...cats.where((c) => !favCategories.contains(c.id)),
     ];
   }
@@ -278,8 +280,94 @@ class AppState extends ChangeNotifier {
     final on = !favCategories.remove(categoryId);
     if (on) favCategories.add(categoryId);
     _prefs.setStringList(_pinKey, favCategories.toList());
+    if (guideGroups.isNotEmpty) showOnGuide(categoryId, on);
     notifyListeners();
     if (!direct) unawaited(_pushShared('pinnedGroups', [categoryId], on));
+  }
+
+  /// Pinned groups in the order they have on the guide.
+  List<Category> _pinnedInOrder(List<Category> cats) {
+    final at = {for (final (i, id) in guideCategories.indexed) id: i};
+    final pins = cats.where((c) => favCategories.contains(c.id)).toList();
+    final was = {for (final (i, c) in pins.indexed) c.id: i};
+    return pins
+      ..sort((a, b) {
+        final d = (at[a.id] ?? 1 << 20).compareTo(at[b.id] ?? 1 << 20);
+        return d != 0 ? d : was[a.id]!.compareTo(was[b.id]!);
+      });
+  }
+
+  // ---------------------------------------------- the guide's categories
+
+  /// The categories above the guide, as the viewer arranged them. Empty until
+  /// they change something: then it's the usual ones.
+  List<String> guideGroups = const [];
+  bool _guidePending = false;
+  Timer? _guideTimer;
+
+  /// What's above the guide, in order: the viewer's choice, or the usual ones
+  /// (everything, their lists, topics, then pinned groups). Always has All.
+  List<String> get guideCategories {
+    if (guideGroups.isEmpty) {
+      return [allId, favId, recentId, for (final t in Topic.values) t.id, ...favCategories];
+    }
+    return [if (!guideGroups.contains(allId)) allId, ...guideGroups];
+  }
+
+  void showOnGuide(String id, bool on) {
+    final l = [...guideCategories];
+    if (id == allId || on == l.contains(id)) return;
+    on ? l.add(id) : l.remove(id);
+    _setGuideGroups(l);
+  }
+
+  /// Moves [id] to where [other] is on the guide.
+  void moveOnGuide(String id, String other) {
+    final l = [...guideCategories];
+    final from = l.indexOf(id), to = l.indexOf(other);
+    if (from < 0 || to < 0 || from == to) return;
+    l
+      ..removeAt(from)
+      ..insert(to, id);
+    _setGuideGroups(l);
+  }
+
+  /// Back to the usual categories.
+  void resetGuide() => _setGuideGroups(const []);
+
+  void _setGuideGroups(List<String> l) {
+    guideGroups = l;
+    _prefs.setStringList(_guideKey, l);
+    notifyListeners();
+    if (direct) return;
+    // Send once the changes stop, not on every press.
+    _guidePending = true;
+    _guideTimer?.cancel();
+    _guideTimer = Timer(const Duration(milliseconds: 800), () async {
+      final sent = guideGroups;
+      try {
+        final j = await ServerApi.replacePrefs('guideGroups', sent);
+        if (!identical(sent, guideGroups)) return; // changed again meanwhile
+        _guidePending = false;
+        _applyShared(j);
+      } on NeedsLogin {
+        _guidePending = false;
+        signedIn = false;
+        notifyListeners();
+      } catch (_) {
+        _guidePending = false; // stays on this device
+      }
+    });
+  }
+
+  void _applyGuideGroups(Map<String, dynamic> j) {
+    final l = j['guideGroups'];
+    if (l is! List || _guidePending) return; // older servers don't have it
+    final ids = [for (final v in l) '$v'];
+    if (listEquals(ids, guideGroups)) return;
+    guideGroups = ids;
+    _prefs.setStringList(_guideKey, ids);
+    notifyListeners();
   }
 
   /// Favourites and pinned groups live on the server so every device sees
@@ -333,6 +421,7 @@ class AppState extends ChangeNotifier {
       ];
     }
     _applyShows(j);
+    _applyGuideGroups(j);
     if (listEquals(fav, favorites.toList()) && setEquals(pins, favCategories)) return;
     favorites
       ..clear()
@@ -550,6 +639,9 @@ class AppState extends ChangeNotifier {
     _prefs.setString('category', allId);
     favorites.clear();
     favCategories.clear();
+    _guideTimer?.cancel();
+    _guidePending = false;
+    guideGroups = const [];
     shows.clear();
     _reminders.clear();
     airings = const {};

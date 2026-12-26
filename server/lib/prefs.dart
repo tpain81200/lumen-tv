@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// Favourite channels, pinned groups, followed shows and reminders, shared by every device that signs in.
+/// Favourite channels, pinned groups, the guide's categories, followed shows
+/// and reminders, shared by every device that signs in.
 /// Stored as JSON in the data folder; written atomically (temp file + rename).
 /// Changes are applied as add/remove operations so two devices editing at the
 /// same time don't overwrite each other. Lists keep their order: new items go
@@ -9,7 +10,7 @@ import 'dart:io';
 class PrefsStore {
   static const maxItems = 5000;
   static final _idRe = RegExp(r'^[A-Za-z0-9_.:\-]{1,200}$');
-  static const kinds = {'favorites', 'pinnedGroups', 'shows', 'reminders'};
+  static const kinds = {'favorites', 'pinnedGroups', 'guideGroups', 'shows', 'reminders'};
 
   final File file;
   final Map<String, Set<String>> _sets = {for (final k in kinds) k: <String>{}};
@@ -48,6 +49,16 @@ class PrefsStore {
     final set = _sets[kind]!;
     final next = <String>{for (final id in ids) if (set.contains(id)) id, ...set};
     _sets[kind] = next;
+    updatedAt = DateTime.now().millisecondsSinceEpoch;
+    await _save();
+    return null;
+  }
+
+  /// Makes [kind] exactly [ids], in that order. Returns an error, or null.
+  Future<String?> replace(String kind, List<String> ids) async {
+    if (!kinds.contains(kind)) return 'unknown list';
+    if (ids.length > maxItems || ids.any((id) => !_idRe.hasMatch(id))) return 'bad id';
+    _sets[kind] = {...ids};
     updatedAt = DateTime.now().millisecondsSinceEpoch;
     await _save();
     return null;

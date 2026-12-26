@@ -39,6 +39,8 @@ server" on the sign-in screen). Shared favourites, several services and the webs
   press OK on a later show, or hold OK on one that's on now.
 - Search lists each show once: its page has the channels showing it now and
   later, and its seasons if it's on demand.
+- The categories above the guide can be reordered, hidden and added to with
+  Edit, the last button in the row.
 - A show's page and My Shows also list 24/7 channels that play it, found by
   name since they have no listings.
 - Movies and series (Xtream logins): rows by group with a large preview of

@@ -157,9 +157,16 @@ class Api {
       case ('GET', 'prefs'):
         return _json(prefs.toJson());
       case ('POST', 'prefs'):
-        // {kind: favorites|pinnedGroups|shows|reminders, ids: [...], on: true|false}
-        // or {kind: ..., order: [...]} to move items.
+        // {kind: favorites|pinnedGroups|guideGroups|shows|reminders, ids: [...], on: true|false}
+        // or {kind: ..., order: [...]} to move items,
+        // or {kind: ..., all: [...]} for the whole list.
         final b = await _body(r, maxBytes: 512 * 1024);
+        final all = b['all'];
+        if (all is List) {
+          final err = await prefs.replace('${b['kind']}', [for (final i in all) '$i']);
+          if (err != null) return _json({'error': err}, status: 400);
+          return _json(prefs.toJson());
+        }
         final order = b['order'];
         if (order is List) {
           final err = await prefs.reorder('${b['kind']}', [for (final i in order) '$i']);
@@ -348,7 +355,8 @@ class Api {
     if (!await f.exists()) return Response(410, body: 'segment expired');
     return Response.ok(
       isPlaylist ? streams.playlistFor(parts[0], await f.readAsString(),
-              from: int.tryParse(r.url.queryParameters['from'] ?? '') ?? 0) : f.openRead(),
+              from: int.tryParse(r.url.queryParameters['from'] ?? '') ?? 0,
+              hold: int.tryParse(r.url.queryParameters['hold'] ?? '') ?? 0) : f.openRead(),
       headers: {
         'content-type': isPlaylist ? 'application/vnd.apple.mpegurl' : 'video/mp2t',
         'cache-control': isPlaylist ? 'no-store' : 'private, max-age=60',

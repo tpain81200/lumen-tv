@@ -191,11 +191,11 @@ class Playback extends ChangeNotifier {
     }
   }
 
-  /// Opens the channel at segment [from]. mpv goes back to the first segment
-  /// listed when it settles on its tracks, so the server is asked for a list
-  /// that begins there.
+  /// Opens the channel at segment [from]. Some players start at the first
+  /// segment listed and others (Android TV) near the end, so the server is
+  /// asked for a list that begins there and ends just after.
   Future<void> _open(String url, int from, Duration behind) async {
-    await player.open(Media('$url?from=$from', httpHeaders: ServerApi.headers));
+    await player.open(Media('$url?from=$from&hold=${_window.holdFor(from)}', httpHeaders: ServerApi.headers));
     _opened(behind);
     if (!subtitlesOn) unawaited(player.setSubtitleTrack(SubtitleTrack.no()));
   }

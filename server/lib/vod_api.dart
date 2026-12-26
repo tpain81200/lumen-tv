@@ -8,7 +8,7 @@ final _mediaFileRe = RegExp(r'^play\.([a-z0-9]{1,5})$');
 extension VodRoutes on Api {
   ImageStore get _images => services.images;
 
-  Map<String, dynamic> _item(VodItem i, {bool long = false}) => {
+  Map<String, dynamic> _item(VodItem i, {bool long = false, bool wide = false}) => {
         'i': i.id,
         't': i.title,
         if (i.year != null) 'y': i.year,
@@ -16,7 +16,7 @@ extension VodRoutes on Api {
         if (i.poster != null) 'p': _images.token(i.poster!),
         if (long && i.genre != null) 'g': i.genre,
         if (long && i.plot != null) 'o': i.plot,
-        if (long && i.backdrop != null) 'b': _images.token(i.backdrop!),
+        if ((long || wide) && i.backdrop != null) 'b': _images.token(i.backdrop!),
       };
 
   VodKind? _kind(Request r) => switch (r.url.queryParameters['kind']) {
@@ -40,8 +40,8 @@ extension VodRoutes on Api {
         final lib = await vod.get();
         if (lib == null || q.isEmpty || q.length > 100) return _json({'movies': [], 'series': []});
         return _json({
-          'movies': [for (final i in lib.search(VodKind.movie, q, limit: 30)) _item(i)],
-          'series': [for (final i in lib.search(VodKind.series, q, limit: 30)) _item(i)],
+          'movies': [for (final i in lib.search(VodKind.movie, q, limit: 30)) _item(i, wide: true)],
+          'series': [for (final i in lib.search(VodKind.series, q, limit: 30)) _item(i, wide: true)],
         });
       case ('GET', 'movie'):
         return _vodMovie(r, vod);

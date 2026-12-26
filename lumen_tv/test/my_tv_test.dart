@@ -76,16 +76,43 @@ void main() {
     expect(ids('Sealab 2021', year: '2000'), ['sealab']);
     expect(ids('This Is Us', year: '2016'), ['us']);
     expect(ids('Magnum, P.I.', year: '1980'), ['magnum']);
-    expect(
-        withoutCopies(
-                [ch('1', 'Seinfeld', 's'), ch('2', '24/7 Seinfeld', 's'), ch('3', 'Cops', 's')])
-            .map((c) => c.id),
-        ['1', '3']);
     expect(ids('Friends'), ['named']); // a plain channel isn't one
     expect(ids('The Transporter', movie: true), ['ff']);
     expect(ids('Transporter'), isEmpty); // the series isn't the films
     expect(ids('Zombie', movie: true), isEmpty);
     expect(ids('???'), isEmpty);
+  });
+
+  test('My Shows: each show once, on now, next or not on soon', () {
+    final at = DateTime(2026, 1, 1, 12);
+    Airing on(String c, String title, int from, int to) => Airing(
+        ch(c, c, '1'),
+        Programme(
+            title: title,
+            description: '',
+            start: at.add(Duration(minutes: from)),
+            end: at.add(Duration(minutes: to))));
+    final got = showCards([
+      'Cops',
+      'NFL Football',
+      'Seinfeld',
+      'Jeopardy!',
+      'Gone'
+    ], {
+      'Cops': [on('CBS', 'Cops', -10, 20), on('NBC', 'Cops', -5, 25), on('ABC', 'Cops', 30, 60)],
+      'NFL Football': [
+        on('FOX', 'NFL Football: Bears at Packers', -10, 90),
+        on('ESPN', 'NFL Football: Jets at Bills', 90, 180),
+      ],
+      'Seinfeld': [on('TBS', 'Seinfeld', 60, 90)],
+      'Jeopardy!': [on('Old', 'Jeopardy!', -60, -30), on('ABC', 'Jeopardy! (New)', 40, 70)],
+      'Gone': [],
+    }, at, nonStop: (s) => s == 'Seinfeld' || s == 'Cops' ? [ch('24', '24/7 $s', '1')] : const []);
+    List<String> show(List<ShowCard> l) => [for (final c in l) '${c.title} ${c.channel?.name}'];
+    expect(show(got.now),
+        ['Cops CBS', 'NFL Football: Bears at Packers FOX', 'Seinfeld 24/7 Seinfeld']);
+    expect(show(got.next), ['Jeopardy! (New) ABC', 'NFL Football: Jets at Bills ESPN']);
+    expect(show(got.idle), ['Gone null']);
   });
 
   test('suggested channels: followed shows, then lately watched, then a mix', () {
@@ -193,6 +220,8 @@ void main() {
     expect(w.startFor(Duration.zero), (7, Duration.zero));
     expect(w.startFor(const Duration(seconds: 10)), (4, const Duration(seconds: 12)));
     expect(w.startFor(const Duration(hours: 1)), (0, const Duration(seconds: 28)));
+    // 0 to 9 listed: live leaves nothing out; from 4, only 4 and 5 are left.
+    expect([w.holdFor(7), w.holdFor(6), w.holdFor(4), w.holdFor(0)], [0, 2, 4, 8]);
     final late = LiveWindow.parse('#EXT-X-MEDIA-SEQUENCE:40\n${'#EXTINF:4,\n' * 5}');
     expect(late.trimmed, isTrue);
     expect(late.startFor(Duration.zero).$1, 42);

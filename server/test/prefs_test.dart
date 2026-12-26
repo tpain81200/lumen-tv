@@ -34,6 +34,20 @@ void main() {
     expect(r.toJson()['pinnedGroups'], ['g']);
   });
 
+  test('replaces a whole list, in order, and keeps it', () async {
+    final dir = await Directory.systemTemp.createTemp('prefs-replace');
+    addTearDown(() => dir.delete(recursive: true));
+    final s = PrefsStore(dir.path);
+    await s.load();
+    expect(await s.replace('guideGroups', ['__fav', '12', '__all']), isNull);
+    expect(await s.replace('guideGroups', ['12', '__all']), isNull);
+    expect(await s.replace('guideGroups', ['../x']), 'bad id');
+    expect(await s.replace('nope', ['a']), 'unknown list');
+    final again = PrefsStore(dir.path);
+    await again.load();
+    expect(again.toJson()['guideGroups'], ['12', '__all']);
+  });
+
   test('keeps the order items were added in, and reorders', () async {
     final s = PrefsStore(dir.path);
     await s.apply('favorites', ['c'], true);

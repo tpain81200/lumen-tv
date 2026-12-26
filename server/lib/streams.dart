@@ -361,12 +361,15 @@ class StreamManager {
   }
 
   /// The playlist to send viewers: ffmpeg's, without segments already dropped.
-  /// The apps' player always begins at the first one listed, so it asks for
-  /// the list to start at the segment it wants ([from]).
-  String playlistFor(String sessionId, String text, {int from = 0}) {
+  ///
+  /// To go back, the apps' player asks for a list that starts at the segment
+  /// it wants ([from]) and leaves out the newest [hold]. Players begin either
+  /// at the first one listed or three from the end; this way those are the
+  /// same place, and the list grows as live does, always [hold] behind it.
+  String playlistFor(String sessionId, String text, {int from = 0, int hold = 0}) {
     final s = current;
     if (s == null || s.id != sessionId || s.vod) return text;
-    return trimPlaylist(text, max(s.firstKept, from));
+    return trimPlaylist(text, max(s.firstKept, from), hold: hold);
   }
 
   /// Segments a converted movie may run ahead of its viewer (6 s each).
@@ -513,8 +516,18 @@ const liveSegments = 450;
 
 final _segLineRe = RegExp(r'^seg_(\d{6})\.ts$');
 
-/// Leaves segments before [first] out of a live playlist.
-String trimPlaylist(String text, int first) {
+/// Leaves segments before [first], and the newest [hold], out of a live playlist.
+String trimPlaylist(String text, int first, {int hold = 0}) {
+  if (hold > 0) {
+    final at = [
+      for (final m in RegExp(r'^#EXTINF:.*\n(?:#.*\n)*seg_(\d{6})\.ts\n?', multiLine: true)
+          .allMatches(text))
+        (int.parse(m.group(1)!), m.end)
+    ];
+    // Always something to play, even if the first one asked for is long gone.
+    final keep = max(at.length - hold, at.where((s) => s.$1 < first).length + 2);
+    if (keep > 0 && keep < at.length) text = text.substring(0, at[keep - 1].$2);
+  }
   if (first <= 0) return text;
   final head = <String>[], out = <String>[], tags = <String>[];
   int? sequence;

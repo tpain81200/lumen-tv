@@ -16,17 +16,20 @@ import 'vod_widgets.dart';
 /// Opens a show's page by name: its on-demand page (seasons and channels)
 /// if there is one, otherwise a page with just the channels.
 Future<void> openShow(BuildContext context, String title) async {
-  final vod = AppScope.read(context).vod;
   VodTitle? hit;
-  if (vod != null) {
-    try {
-      final (movies, series) = await vod.search(title).timeout(const Duration(seconds: 6));
-      final k = showKey(title);
-      hit = [...series, ...movies].where((t) => showKey(t.title) == k).firstOrNull;
-    } catch (_) {}
-  }
+  try {
+    hit = await onDemand(AppScope.read(context).vod, title).timeout(const Duration(seconds: 6));
+  } catch (_) {}
   if (!context.mounted) return;
   hit == null ? openLiveShow(context, title) : openTitle(context, hit);
+}
+
+/// The on-demand title called [title], if there is one.
+Future<VodTitle?> onDemand(VodRepo? vod, String title) async {
+  if (vod == null) return null;
+  final (movies, series) = await vod.search(title);
+  final k = showKey(title);
+  return [...series, ...movies].where((t) => showKey(t.title) == k).firstOrNull;
 }
 
 void openLiveShow(BuildContext context, String title) =>

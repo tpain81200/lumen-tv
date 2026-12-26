@@ -267,16 +267,6 @@ class NonStopChannels {
   }
 }
 
-/// [channels] without second copies of the same one ("Seinfeld" and
-/// "24/7 Seinfeld").
-List<Channel> withoutCopies(List<Channel> channels) {
-  final had = <String>{};
-  return [
-    for (final c in channels)
-      if (had.add(_looseKey(c.name.replaceAll(_nonStop, ' ')))) c
-  ];
-}
-
 /// One search result: a show or film with the channels it's on, and its
 /// on-demand page if there is one.
 class ShowHit {
@@ -378,6 +368,55 @@ List<Airing> pickAirings(Iterable<Airing> all, DateTime now, int Function(Channe
     if (had == null || rank(a.channel) > rank(had.channel)) best[slot] = a;
   }
   return best.values.toList()..sort((a, b) => a.programme.start.compareTo(b.programme.start));
+}
+
+/// A followed show on My Shows: what it's on now, or next.
+class ShowCard {
+  /// The show, as it was followed.
+  final String show;
+
+  /// The showing (null for a channel that plays it around the clock, and when
+  /// it isn't on in the next 24 hours).
+  final Programme? programme;
+
+  /// Null when it isn't on.
+  final Channel? channel;
+  const ShowCard(this.show, [this.channel, this.programme]);
+
+  String get title => programme?.title ?? show;
+  String get id => '$show|${showKey(title)}';
+}
+
+/// Sorts followed [shows] into on now, coming up (soonest first) and not on
+/// soon. A show is only in one of them, once; only different matches of a
+/// sport get a card each.
+({List<ShowCard> now, List<ShowCard> next, List<ShowCard> idle}) showCards(
+    List<String> shows, Map<String, List<Airing>> airings, DateTime at,
+    {List<Channel> Function(String show)? nonStop}) {
+  final now = <ShowCard>[], next = <ShowCard>[], idle = <ShowCard>[];
+  for (final s in shows) {
+    final had = <String>{};
+    final l = [
+      for (final a in airings[s] ?? const <Airing>[])
+        if (a.programme.end.isAfter(at)) a
+    ];
+    for (final a in l) {
+      if (!a.programme.isLiveAt(at) || !had.add(showKey(a.programme.title))) continue;
+      now.add(ShowCard(s, a.channel, a.programme));
+    }
+    final always = had.isEmpty ? nonStop?.call(s).firstOrNull : null;
+    if (always != null) {
+      now.add(ShowCard(s, always));
+      had.add(showKey(s));
+    }
+    for (final a in l) {
+      if (a.programme.isLiveAt(at) || !had.add(showKey(a.programme.title))) continue;
+      next.add(ShowCard(s, a.channel, a.programme));
+    }
+    if (had.isEmpty) idle.add(ShowCard(s));
+  }
+  next.sort((a, b) => a.programme!.start.compareTo(b.programme!.start));
+  return (now: now, next: next, idle: idle);
 }
 
 /// "Tell me when this starts."
