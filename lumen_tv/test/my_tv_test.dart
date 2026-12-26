@@ -76,6 +76,11 @@ void main() {
     expect(ids('Sealab 2021', year: '2000'), ['sealab']);
     expect(ids('This Is Us', year: '2016'), ['us']);
     expect(ids('Magnum, P.I.', year: '1980'), ['magnum']);
+    expect(
+        withoutCopies(
+                [ch('1', 'Seinfeld', 's'), ch('2', '24/7 Seinfeld', 's'), ch('3', 'Cops', 's')])
+            .map((c) => c.id),
+        ['1', '3']);
     expect(ids('Friends'), ['named']); // a plain channel isn't one
     expect(ids('The Transporter', movie: true), ['ff']);
     expect(ids('Transporter'), isEmpty); // the series isn't the films

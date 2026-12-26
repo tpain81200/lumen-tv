@@ -267,6 +267,16 @@ class NonStopChannels {
   }
 }
 
+/// [channels] without second copies of the same one ("Seinfeld" and
+/// "24/7 Seinfeld").
+List<Channel> withoutCopies(List<Channel> channels) {
+  final had = <String>{};
+  return [
+    for (final c in channels)
+      if (had.add(_looseKey(c.name.replaceAll(_nonStop, ' ')))) c
+  ];
+}
+
 /// One search result: a show or film with the channels it's on, and its
 /// on-demand page if there is one.
 class ShowHit {

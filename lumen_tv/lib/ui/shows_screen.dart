@@ -74,15 +74,23 @@ class _ShowsScreenState extends State<ShowsScreen> {
 
     final up = app.upcoming;
     final live = up.where((a) => a.programme.isLiveAt(now)).toList();
+    // Channels that play a followed show around the clock: always on now.
+    final liveIds = {for (final a in live) a.channel.id};
+    final nonStop = <(String, Channel)>[
+      for (final s in app.shows)
+        for (final c in withoutCopies(app.nonStop?.of(s) ?? const []))
+          if (liveIds.add(c.id)) (s, c)
+    ];
     final later = up.where((a) => !a.programme.isLiveAt(now)).take(40).toList();
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1000),
         child: ListView(padding: const EdgeInsets.only(bottom: 40, right: 6, left: 6), children: [
-          if (live.isNotEmpty) ...[
+          if (live.isNotEmpty || nonStop.isNotEmpty) ...[
             _heading('On now'),
             for (final a in live) _airing(app, a, now, first()),
+            for (final (s, c) in nonStop) _always(s, c, first()),
           ],
           if (app.shows.isNotEmpty) ...[
             _heading('Coming up', 'next 24 hours', app.showsLoading),
@@ -173,6 +181,16 @@ class _ShowsScreenState extends State<ShowsScreen> {
     );
   }
 
+  Widget _always(String show, Channel c, FocusNode? node) => _row(
+        leading: ChannelLogo(c.logo, size: 44),
+        title: show,
+        sub: 'Plays 24/7  ·  ${c.name}',
+        live: true,
+        node: node,
+        trailing: const Icon(Icons.play_arrow_rounded, color: accent),
+        onSelect: () => watchChannel(context, c),
+      );
+
   Widget _reminder(AppState app, Reminder r, DateTime now, FocusNode? node) {
     final ch = app.channelById(r.channelId);
     final at = Programme(title: r.title, description: '', start: r.start, end: r.start);
@@ -189,12 +207,16 @@ class _ShowsScreenState extends State<ShowsScreen> {
 
   Widget _show(AppState app, String s, DateTime now, FocusNode? node) {
     final next = app.airings[s]?.where((a) => a.programme.end.isAfter(now)).firstOrNull;
+    final always =
+        next != null && next.programme.isLiveAt(now) ? null : app.nonStop?.of(s).firstOrNull;
     return _row(
       leading: const SizedBox(width: 44, child: Icon(Icons.bookmark_rounded, color: Ui.dim)),
       title: s,
-      sub: next == null
-          ? 'Not in the next 24 hours'
-          : '${whenLabel(next.programme, now)}  ·  ${next.channel.name}',
+      sub: always != null
+          ? 'Plays 24/7  ·  ${always.name}'
+          : next == null
+              ? 'Not in the next 24 hours'
+              : '${whenLabel(next.programme, now)}  ·  ${next.channel.name}',
       node: node,
       trailing: const Icon(Icons.chevron_right_rounded, color: Ui.faint),
       onSelect: () => openShow(context, s),
