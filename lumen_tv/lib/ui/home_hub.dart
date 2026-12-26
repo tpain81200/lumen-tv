@@ -224,15 +224,21 @@ class _HomeHubState extends State<HomeHub> {
     _askGuide(app, _suggested!);
     List<OnNowCard> still(List<OnNowCard>? l) =>
         [for (final c in l ?? const <OnNowCard>[]) if (c.airing.programme.isLiveAt(_now)) c];
-    final games = still(_on?.games);
-    final inGames = {for (final g in games) ...g.channelIds};
-    final suggested = _suggested!
-        .where((c) => !inGames.contains(c.id) && app.nowOn(c, _now) != null)
-        .take(20)
-        .toList();
-    final shown = {for (final c in suggested) c.id};
-    final movies = still(_on?.movies).where((c) => !c.channelIds.any(shown.contains)).take(20).toList();
-    final shows = still(_on?.shows).where((c) => !c.channelIds.any(shown.contains)).take(20).toList();
+    // One card for each show: your favourites always, then games, and so on.
+    final hasFavs = app.channelsFor(AppState.favId).isNotEmpty;
+    final once = OnceEach();
+    if (hasFavs) {
+      for (final c in favs) {
+        once.keep(c, app.nowOn(c, _now));
+      }
+    }
+    final games = still(_on?.games).where(once.card).toList();
+    final suggested = _suggested!.where((c) {
+      final p = app.nowOn(c, _now);
+      return p != null && once.channel(c, p);
+    }).take(20).toList();
+    final movies = still(_on?.movies).where(once.card).take(20).toList();
+    final shows = still(_on?.shows).where(once.card).take(20).toList();
     Widget onNowRow(String key, String label, List<OnNowCard> cards) {
       final channels = [for (final c in cards) c.channel];
       return _ChannelRow(
@@ -250,7 +256,6 @@ class _HomeHubState extends State<HomeHub> {
       );
     }
 
-    final hasFavs = app.channelsFor(AppState.favId).isNotEmpty;
     final w = compact ? 108.0 : 132.0;
     const favHint = 'Hold OK on a channel to make it a favourite';
     final rows = <Widget>[
@@ -277,7 +282,7 @@ class _HomeHubState extends State<HomeHub> {
           onFocus: (ch) => _spot.value = _Spot.channel(ch),
         ),
       if (games.isNotEmpty) onNowRow('games', 'Live games', games),
-      if (movies.isNotEmpty) onNowRow('on-movies', 'Movies on now', movies),
+      if (movies.isNotEmpty) onNowRow('on-movies', 'Popular movies on now', movies),
       if (shows.isNotEmpty) onNowRow('on-shows', 'Popular shows on now', shows),
       if (_movies != null && _movies!.popular.isNotEmpty)
         PosterRow(

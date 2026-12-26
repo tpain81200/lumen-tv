@@ -1,3 +1,5 @@
+import 'package:lumen_core/now/pictures.dart' show pictureKey;
+
 import 'models.dart';
 import 'my_tv.dart';
 
@@ -69,3 +71,54 @@ final _sharp = RegExp(r'\b(?:u?hd|4k|fhd)\b', caseSensitive: false);
 /// its local stations, and the sharper picture. 0 to 9.
 int channelNicety(String name) =>
     (_station.hasMatch(name) ? 0 : 4) + (_spare.hasMatch(name) ? 0 : 3) + (_sharp.hasMatch(name) ? 2 : 0);
+
+/// Titles that many different programmes have.
+final _anyTitle = RegExp(
+    r'\b(?:news|football|basketball|baseball|hockey|soccer|golf|tennis|boxing|racing|sports?|'
+    r'movies?|cin[eé]|special|program(?:ming|me)?s?|infomercial|announced)$',
+    caseSensitive: false);
+final Map<String, String> _keys = {};
+
+String _titleKey(String t) {
+  if (_keys.length > 5000) _keys.clear();
+  return _keys[t] ??= pictureKey(t);
+}
+
+/// Keeps a show from having a card in more than one place on Home, whichever
+/// channel each would be on. What's added first gets the card.
+class OnceEach {
+  final Set<String> _shows = {};
+  final Set<String> _channels = {};
+
+  static List<String> _of(Channel c, Programme? p, String? name) {
+    if (p == null) return const [];
+    final key = _titleKey(p.title);
+    return [
+      // "College Football" on two channels can be two games.
+      if (key.isEmpty || _anyTitle.hasMatch(key))
+        p.description.isEmpty ? '${c.id}|$key' : '$key|${p.description}'
+      else
+        key,
+      if (name != null) _titleKey(name),
+    ];
+  }
+
+  bool _add(Iterable<String> channels, List<String> shows) {
+    if (channels.any(_channels.contains) || shows.any(_shows.contains)) return false;
+    _channels.addAll(channels);
+    _shows.addAll(shows);
+    return true;
+  }
+
+  /// Whether [c] showing [p] is new here; if so, it's now taken.
+  bool channel(Channel c, Programme? p) => _add([c.id], _of(c, p, null));
+
+  bool card(OnNowCard c) =>
+      _add(c.channelIds, _of(c.channel, c.airing.programme, c.name));
+
+  /// Takes [c] whether or not it's new.
+  void keep(Channel c, Programme? p) {
+    _channels.add(c.id);
+    _shows.addAll(_of(c, p, null));
+  }
+}
