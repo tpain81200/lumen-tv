@@ -1,11 +1,6 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:http/http.dart' as http;
-import 'package:lumen_core/sources/net.dart' show userAgent;
-
-import 'catalog.dart' show log;
+import 'team_list.dart';
 
 /// A team, with its logo and colour (hex, or empty).
 class Team {
@@ -57,17 +52,22 @@ final _sporty = RegExp(
     r'premier league|la ?liga|bundesliga|serie a|ligue 1|liga mx|champions league)\b',
     caseSensitive: false);
 
-/// Which teams a listing is about, from ESPN's public team lists. They change
-/// once a year, so they're kept in a file and fetched again every two weeks.
+/// Which teams a listing is about. The lists come with the server
+/// (team_list.dart), made from ESPN's public ones, which can't be read
+/// through every VPN.
 class Teams {
-  final Uri base;
-  final File cache;
-  final Duration maxAge;
-  DateTime? _at;
-  Future<void>? _loading;
+  /// [lists] replaces the built-in ones (for tests): league id to teams.
+  Teams([Map<String, List<Team>>? lists]) {
+    final l = lists ?? _builtIn;
+    for (final g in leagues) {
+      g.teams = l[g.id] ?? const [];
+    }
+  }
 
-  Teams(this.cache, {Uri? base, this.maxAge = const Duration(days: 14)})
-      : base = base ?? Uri.parse('https://site.api.espn.com/apis/site/v2/sports/');
+  static final Map<String, List<Team>> _builtIn = {
+    for (final e in (jsonDecode(teamListJson) as Map<String, dynamic>).entries)
+      e.key: [for (final t in e.value as List) Team.fromJson(t as Map<String, dynamic>)],
+  };
 
   // When only one half of a name is given, the title has to say which league.
   final leagues = [
@@ -91,62 +91,7 @@ class Teams {
   ];
   static final _ufc = RegExp(r'\bufc\b', caseSensitive: false);
 
-  /// Loads the lists if needed. Without them there are just no team pictures.
-  Future<void> load() {
-    final at = _at;
-    if (at != null && DateTime.now().difference(at) < maxAge) return Future.value();
-    return _loading ??= _load().whenComplete(() => _loading = null);
-  }
-
-  Future<void> _load() async {
-    var saved = false;
-    if (_at == null) {
-      try {
-        final j = jsonDecode(await cache.readAsString()) as Map<String, dynamic>;
-        final l = j['leagues'] as Map<String, dynamic>;
-        for (final g in leagues) {
-          g.teams = [for (final t in l[g.id] as List? ?? const []) Team.fromJson(t as Map<String, dynamic>)];
-        }
-        final at = DateTime.fromMillisecondsSinceEpoch(j['at'] as int);
-        saved = DateTime.now().difference(at) < maxAge;
-        if (saved) _at = at;
-      } catch (_) {}
-    }
-    if (saved) return;
-    var ok = 0;
-    final left = leagues.iterator;
-    Future<void> work() async {
-      while (left.moveNext()) {
-        final g = left.current;
-        try {
-          final res = await http
-              .get(base.resolve('${g.id}/teams?limit=1000'), headers: {'User-Agent': userAgent})
-              .timeout(const Duration(seconds: 20));
-          if (res.statusCode != 200) continue;
-          final t = parseTeams(jsonDecode(utf8.decode(res.bodyBytes)));
-          if (t.isEmpty) continue;
-          g.teams = t;
-          ok++;
-        } catch (_) {}
-      }
-    }
-
-    await Future.wait([for (var i = 0; i < 4; i++) work()]);
-    log('teams: $ok of ${leagues.length} leagues loaded');
-    // Any that failed are tried again in an hour.
-    _at = ok == leagues.length
-        ? DateTime.now()
-        : DateTime.now().subtract(maxAge - const Duration(hours: 1));
-    if (ok == 0) return;
-    try {
-      await cache.parent.create(recursive: true);
-      await cache.writeAsString(jsonEncode({
-        'at': _at!.millisecondsSinceEpoch,
-        'leagues': {for (final g in leagues) g.id: g.teams},
-      }));
-    } catch (_) {}
-  }
-
+  /// Reads one league's list as ESPN sends it (see tool/update_teams.dart).
   static List<Team> parseTeams(dynamic j) {
     final out = <Team>[];
     try {

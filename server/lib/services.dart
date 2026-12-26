@@ -44,7 +44,7 @@ class Services {
   /// Pictures for what's on live TV (all services).
   late final Pictures pictures = Pictures(
       tmdb: tmdb,
-      teams: Teams(File('$cacheDir/teams.json')),
+      teams: Teams(),
       cache: File('$cacheDir/pictures.json'));
   late String activeId;
 

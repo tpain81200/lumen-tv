@@ -41,7 +41,7 @@ server" on the sign-in screen). Shared favourites, several services and the webs
   later, and its seasons if it's on demand.
 - What's on has a picture on Home, Live and My Shows: from the on-demand titles,
   TMDB (with a key), or both teams' logos for a game (from ESPN's public team
-  lists). This product uses the TMDB API but is not endorsed or certified by TMDB.
+  lists; `dart run tool/update_teams.dart` in `server/` refreshes them). This product uses the TMDB API but is not endorsed or certified by TMDB.
 - The categories above the guide can be reordered, hidden and added to with
   Edit, the last button in the row.
 - A show's page and My Shows also list 24/7 channels that play it, found by

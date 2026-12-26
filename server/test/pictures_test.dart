@@ -61,11 +61,7 @@ void main() {
           ]
         };
       } else {
-        asked.add('teams');
-        final l = leagues[p.substring(1).replaceFirst('/teams', '')] ?? [team('A', 'B', '')];
-        body = {
-          'sports': [{'leagues': [{'teams': l}]}]
-        };
+        body = {};
       }
       r.response.headers.contentType = ContentType.json;
       r.response.write(jsonEncode(body));
@@ -80,12 +76,16 @@ void main() {
   Pictures make() => Pictures(
       tmdb: Tmdb('0123456789abcdef0123456789abcdef',
           base: Uri.parse('http://127.0.0.1:${web.port}/3/')),
-      teams: Teams(File('${dir.path}/teams.json'), base: Uri.parse('http://127.0.0.1:${web.port}/')),
+      teams: Teams({
+        for (final e in leagues.entries)
+          e.key: Teams.parseTeams({
+            'sports': [{'leagues': [{'teams': e.value}]}]
+          })
+      }),
       cache: File('${dir.path}/pictures.json'));
 
   test('games: both teams, from the title or the description', () async {
     final t = make().teams;
-    await t.load();
     String? m(String title, [String d = '']) {
       final g = t.match(title, d);
       return g == null ? null : '${g.$1.name} / ${g.$2.name}';
@@ -111,12 +111,13 @@ void main() {
     expect(t.leagueLogo('NFL Football'), contains('/nfl.png'));
     expect(t.leagueLogo('UFC Fight Night'), contains('/ufc.png'));
     expect(t.leagueLogo('Family Feud'), isNull);
-    // Kept in a file: no second download after a restart.
-    final n = asked.length;
-    final again = make().teams;
-    await again.load();
-    expect(asked.length, n);
-    expect(again.match('Denver Nuggets at Golden State Warriors', ''), isNotNull);
+  });
+
+  test('the built-in team lists', () {
+    final t = Teams();
+    expect(t.leagues.where((g) => g.teams.length < 12).map((g) => g.id), isEmpty);
+    expect(t.match('Green Bay Packers at Chicago Bears', '')!.$2.name, 'Chicago Bears');
+    expect(t.match('NHL: Kings at Sharks', '')!.$1.name, 'Los Angeles Kings');
   });
 
   test('names to look up', () {
@@ -144,7 +145,7 @@ void main() {
     final p = make();
     Future<ShowPicture> f(String t, [int? min]) => p.find(t, '', min, lib);
     expect((await f('Cops', 30)).picture, 'http://own/cops.jpg');
-    expect(asked.where((a) => a != 'teams'), isEmpty);
+    expect(asked, isEmpty);
     expect((await f('Funny You Should Ask', 30)).picture, startsWith('https://image.tmdb.org/t/p/w780/'));
     expect((await f('Comics Unleashed With Byron Allen', 30)).picture, isNotNull);
     // A wide picture is better than the on-demand poster, which is better than none.

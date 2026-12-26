@@ -48,7 +48,7 @@ class Pictures {
   /// The picture for a listing called [title] that lasts [minutes] (null:
   /// not known). [lib] is the on-demand library, if it's loaded.
   Future<ShowPicture> find(String title, String description, int? minutes, VodLibrary? lib) async {
-    await Future.wait([load(), teams.load()]);
+    await load();
     final game = teams.match(title, description);
     if (game != null) return ShowPicture(teams: game);
     final names = namesOf(title);
