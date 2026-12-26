@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../app_state.dart';
+import '../models.dart';
 import '../my_tv.dart';
 import '../vod/vod_data.dart';
 import 'programme_sheet.dart';
@@ -31,20 +32,24 @@ Future<void> openShow(BuildContext context, String title) async {
 void openLiveShow(BuildContext context, String title) =>
     context.push('/tv/${Uri.encodeComponent(packTitle(title))}');
 
-/// The channels showing [title], now and in the next 24 hours, as a row of
-/// cards. Takes no room when there are none.
+/// The channels showing [title], now and in the next 24 hours, and any that
+/// play it around the clock, as a row of cards. Takes no room when there are none.
 class LiveAirings extends StatefulWidget {
   final String title;
 
-  /// Films only: skips showings too short to be one.
-  final bool movie;
+  /// When it's from, to tell remakes apart.
+  final String? year;
+
+  /// Whether it's a film (showings too short to be one are skipped) or a
+  /// series. Null when it isn't known.
+  final bool? movie;
   final FocusNode? firstNode;
 
   /// Told what was found (used by the page for shows that are only on live TV).
-  final ValueChanged<List<Airing>>? onLoaded;
+  final void Function(List<Airing> airings, List<Channel> nonStop)? onLoaded;
 
   const LiveAirings(
-      {super.key, required this.title, this.movie = false, this.firstNode, this.onLoaded});
+      {super.key, required this.title, this.year, this.movie, this.firstNode, this.onLoaded});
 
   @override
   State<LiveAirings> createState() => _LiveAiringsState();
@@ -52,6 +57,7 @@ class LiveAirings extends StatefulWidget {
 
 class _LiveAiringsState extends State<LiveAirings> {
   List<Airing> _all = const [];
+  List<Channel> _nonStop = const [];
   bool _loaded = false;
   late final Timer _tick;
 
@@ -69,6 +75,10 @@ class _LiveAiringsState extends State<LiveAirings> {
     // After a page reload the channel list may still be on its way.
     if (!_loaded && AppScope.of(context).library != null) {
       _loaded = true;
+      _nonStop = AppScope.read(context)
+              .nonStop
+              ?.of(widget.title, year: widget.year, movie: widget.movie) ??
+          const [];
       unawaited(_load());
     }
   }
@@ -82,14 +92,14 @@ class _LiveAiringsState extends State<LiveAirings> {
   Future<void> _load() async {
     var l = await AppScope.read(context).airingsOf(widget.title);
     if (!mounted) return;
-    if (widget.movie) {
+    if (widget.movie == true) {
       l = [
         for (final a in l)
           if (a.programme.end.difference(a.programme.start).inMinutes >= 65) a
       ];
     }
     setState(() => _all = l);
-    widget.onLoaded?.call(l);
+    widget.onLoaded?.call(l, _nonStop);
   }
 
   @override
@@ -100,8 +110,20 @@ class _LiveAiringsState extends State<LiveAirings> {
       for (final a in _all)
         if (a.programme.end.isAfter(now)) a
     ];
-    if (l.isEmpty) return const SizedBox();
-    final live = l.where((a) => a.programme.isLiveAt(now)).length;
+    final onNow = [
+      for (final a in l)
+        if (a.programme.isLiveAt(now)) a
+    ];
+    // On now, then around the clock, then coming up.
+    final cards = <(Channel, Programme?)>[
+      for (final a in onNow) (a.channel, a.programme),
+      for (final c in _nonStop)
+        if (onNow.every((a) => a.channel.id != c.id)) (c, null),
+      for (final a in l)
+        if (!a.programme.isLiveAt(now)) (a.channel, a.programme),
+    ];
+    if (cards.isEmpty) return const SizedBox();
+    final live = cards.where((c) => c.$2 == null || c.$2!.isLiveAt(now)).length;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         const Text('On live TV', style: Ui.heading),
@@ -118,29 +140,29 @@ class _LiveAiringsState extends State<LiveAirings> {
           scrollDirection: Axis.horizontal,
           clipBehavior: Clip.none,
           padding: const EdgeInsets.symmetric(vertical: 12),
-          itemCount: l.length,
+          itemCount: cards.length,
           separatorBuilder: (_, __) => const SizedBox(width: 14),
           itemBuilder: (context, i) {
-            final a = l[i];
-            final on = a.programme.isLiveAt(now);
-            final bell = app.hasReminder(a.channel, a.programme);
+            final (channel, programme) = cards[i];
+            final on = programme == null || programme.isLiveAt(now);
+            final bell = programme != null && app.hasReminder(channel, programme);
             return LiftCard(
               width: 250,
               height: 110,
               lift: 1.04,
               focusNode: i == 0 ? widget.firstNode : null,
               onSelect: () => on
-                  ? watchChannel(context, a.channel)
-                  : showProgrammeSheet(context, a.channel, a.programme, showPage: false),
+                  ? watchChannel(context, channel)
+                  : showProgrammeSheet(context, channel, programme, showPage: false),
               child: Container(
                 color: Ui.raised,
                 padding: const EdgeInsets.all(12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    ChannelLogo(a.channel.logo, size: 34),
+                    ChannelLogo(channel.logo, size: 34),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(a.channel.name,
+                      child: Text(channel.name,
                           maxLines: 2, overflow: TextOverflow.ellipsis, style: Ui.label),
                     ),
                     if (on)
@@ -155,13 +177,13 @@ class _LiveAiringsState extends State<LiveAirings> {
                       const Icon(Icons.notifications_active_rounded, size: 18, color: accent),
                   ]),
                   const Spacer(),
-                  Text(whenLabel(a.programme, now),
+                  Text(programme == null ? 'Plays 24/7' : whenLabel(programme, now),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Ui.caption.copyWith(color: on ? accent : Ui.dim)),
-                  if (on) ...[
+                  if (on && programme != null) ...[
                     const SizedBox(height: 6),
-                    ProgressLine(a.programme.progressAt(now), height: 3),
+                    ProgressLine(programme.progressAt(now), height: 3),
                   ],
                 ]),
               ),
@@ -204,6 +226,7 @@ class _LiveShowScreenState extends State<LiveShowScreen> {
   final _first = FocusNode(debugLabel: 'live-show-first');
   final _follow = FocusNode(debugLabel: 'live-show-follow');
   List<Airing>? _found;
+  bool _nonStop = false;
 
   @override
   void initState() {
@@ -270,14 +293,17 @@ class _LiveShowScreenState extends State<LiveShowScreen> {
               const SizedBox(height: 34),
               if (_found == null)
                 const Align(alignment: Alignment.centerLeft, child: CircularProgressIndicator())
-              else if (_found!.isEmpty)
+              else if (_found!.isEmpty && !_nonStop)
                 const Text('Not in the guide for the next 24 hours.', style: Ui.body),
               LiveAirings(
                 title: widget.title,
                 firstNode: _first,
-                onLoaded: (l) {
-                  setState(() => _found = l);
-                  if (l.isEmpty || !_follow.hasFocus) return;
+                onLoaded: (l, nonStop) {
+                  setState(() {
+                    _found = l;
+                    _nonStop = nonStop.isNotEmpty;
+                  });
+                  if ((l.isEmpty && nonStop.isEmpty) || !_follow.hasFocus) return;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted && _first.context != null) _first.requestFocus();
                   });

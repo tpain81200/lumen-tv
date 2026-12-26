@@ -378,7 +378,7 @@ class _VodDetailsScreenState extends State<VodDetailsScreen> {
             onFocusChange: (f) {
               if (f) settleRow(section, alignment: 1);
             },
-            child: LiveAirings(title: d.title.title, movie: d.seasons.isEmpty),
+            child: LiveAirings(title: d.title.title, year: d.title.year, movie: !d.title.isSeries),
           ),
         ),
       );

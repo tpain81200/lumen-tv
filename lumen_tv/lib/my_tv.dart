@@ -176,21 +176,116 @@ bool isShow(String show, String title) {
   return k.isNotEmpty && (showKey(title) == k || showKey(showOf(title)) == k);
 }
 
+// ------------------------------------------------------------ 24/7 channels
+
+final _nonStop = RegExp(r'(?<!\d)24\s*[/x\-]\s*7(?!\d)', caseSensitive: false);
+final _nonStopTail = RegExp(
+    r'\s*(?:\|\s*(?:u?hd|fhd|sd|4k)|\bs\d{1,2}\s*-\s*s?\d{1,2}|\bseasons?(?:\s*\d+)?)\s*$',
+    caseSensitive: false);
+final _yearInBrackets = RegExp(r'\(((?:19|20)\d\d)\)');
+final _yearAtEnd = RegExp(r'\s((?:19|20)\d\d)\s*$');
+final _countryAtEnd = RegExp(r'\s(?:us|uk)\s*$', caseSensitive: false);
+
+const _plain = {
+  'à': 'a', 'á': 'a', 'â': 'a', 'ä': 'a', 'ã': 'a', 'å': 'a', 'ç': 'c', 'è': 'e', //
+  'é': 'e', 'ê': 'e', 'ë': 'e', 'ì': 'i', 'í': 'i', 'î': 'i', 'ï': 'i', 'ñ': 'n',
+  'ò': 'o', 'ó': 'o', 'ô': 'o', 'ö': 'o', 'õ': 'o', 'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u',
+};
+
+/// [showKey], but forgiving about how channel names are typed: "Hells Kitchen"
+/// is "Hell's Kitchen", "Magnum PI" is "Magnum P.I.", "Will & Grace" is
+/// "Will and Grace", "Jamie Foxx Show" is "The Jamie Foxx Show".
+String _looseKey(String title) {
+  final k = showKey(title.replaceAll(RegExp("['’‘`]"), '').replaceAll('&', ' and '))
+      .replaceFirst(RegExp(r'^the (?=.)'), '')
+      .replaceAll(' ', '');
+  return k.split('').map((c) => _plain[c] ?? c).join();
+}
+
+/// Channels that play one show (or one series of films) around the clock.
+/// They have no listings, so they're known by name, and by "24/7" in the name
+/// of the channel or its group.
+class NonStopChannels {
+  final Map<String, List<({Channel channel, int? year, bool films, bool country})>> _byKey = {};
+
+  NonStopChannels(Library lib) {
+    final groups = {for (final c in lib.categories) c.id: c.name};
+    for (final c in lib.channels) {
+      final group = groups[c.categoryId] ?? '';
+      if (!_nonStop.hasMatch(c.name) && !_nonStop.hasMatch(group)) continue;
+      final g = group.toLowerCase();
+      // Channels named after a kind of film or an actor aren't a title.
+      if (g.contains('categor') || g.contains('actor')) continue;
+      final films = g.contains('movie') || g.contains('christmas');
+      var name = c.name
+          .replaceAll(_nonStop, ' ')
+          .trim()
+          .replaceFirst(RegExp(r'^[^\p{L}\p{N}]+', unicode: true), '');
+      while (_nonStopTail.hasMatch(name)) {
+        name = name.replaceFirst(_nonStopTail, '');
+      }
+      final year = int.tryParse(_yearInBrackets.firstMatch(name)?.group(1) ?? '');
+      void add(String name, int? year, {bool country = false}) {
+        final k = _looseKey(name);
+        if (k.isEmpty) return;
+        final l = _byKey[k] ??= [];
+        if (l.every((e) => e.channel.id != c.id))
+          l.add((channel: c, year: year, films: films, country: country));
+      }
+
+      add(name, year);
+      // The end can be part of the title ("Sealab 2021", "This Is Us") or say
+      // which version it is ("Ironside 1967", "Top Gear US"): either will do.
+      if (_yearAtEnd.firstMatch(name) case final m?) {
+        add(name.substring(0, m.start), int.parse(m.group(1)!));
+      }
+      if (_countryAtEnd.firstMatch(name) case final m?)
+        add(name.substring(0, m.start), year, country: true);
+    }
+  }
+
+  /// The channels for [title]. [year] tells remakes apart when the channel
+  /// says which it plays. [movie]: true for a film, false for a series, null
+  /// when it isn't known.
+  List<Channel> of(String title, {String? year, bool? movie}) {
+    final y = int.tryParse(year ?? '');
+    final found = [
+      for (final e in _byKey[_looseKey(title)] ?? const [])
+        if ((movie == null || movie == e.films) &&
+            (y == null || e.year == null || (e.year! - y).abs() <= 1))
+          e
+    ];
+    // The one that names this year, then the plain name, then "… UK".
+    return [
+      for (final e in found)
+        if (y != null && e.year != null) e.channel,
+      for (final e in found)
+        if ((y == null || e.year == null) && !e.country) e.channel,
+      for (final e in found)
+        if ((y == null || e.year == null) && e.country) e.channel,
+    ];
+  }
+}
+
 /// One search result: a show or film with the channels it's on, and its
 /// on-demand page if there is one.
 class ShowHit {
   final String title;
   final VodTitle? vod;
   final List<Airing> airings = [];
+
+  /// Channels playing it around the clock.
+  List<Channel> nonStop = const [];
   ShowHit(this.title, this.vod);
 
+  bool isOnAt(DateTime t) => nonStop.isNotEmpty || liveAt(t) != null;
   Airing? liveAt(DateTime t) => airings.where((a) => a.programme.isLiveAt(t)).firstOrNull;
 }
 
 /// Puts guide matches and on-demand titles together, so each show is listed
 /// once. The show that was typed comes first, then ones starting with it.
-List<ShowHit> mergeShows(
-    String query, List<Airing> programmes, List<VodTitle> titles, DateTime now) {
+List<ShowHit> mergeShows(String query, List<Airing> programmes, List<VodTitle> titles, DateTime now,
+    [NonStopChannels? nonStop]) {
   final hits = [for (final t in titles) ShowHit(t.title, t)];
   final byKey = <String, List<ShowHit>>{};
   for (final h in hits) {
@@ -210,11 +305,17 @@ List<ShowHit> mergeShows(
     final long = a.programme.end.difference(a.programme.start).inMinutes >= 75;
     (same.where((h) => h.vod?.isSeries == !long).firstOrNull ?? same.first).airings.add(a);
   }
+  if (nonStop != null) {
+    for (final h in hits) {
+      h.nonStop =
+          nonStop.of(h.title, year: h.vod?.year, movie: h.vod == null ? null : !h.vod!.isSeries);
+    }
+  }
   final q = showKey(query);
   int score(ShowHit h) {
     final k = showKey(h.title);
     return (k == q ? 100 : (k.startsWith(q) ? 50 : 0)) +
-        (h.liveAt(now) != null ? 10 : 0) +
+        (h.isOnAt(now) ? 10 : 0) +
         (h.vod != null ? 5 : 0);
   }
 

@@ -880,6 +880,16 @@ class AppState extends ChangeNotifier {
         (region[regionOf(categoryName(c.categoryId))] ?? 0);
   }
 
+  (Library, NonStopChannels)? _nonStop;
+
+  /// The channels that play one show around the clock, by show.
+  NonStopChannels? get nonStop {
+    final lib = library;
+    if (lib == null) return null;
+    if (!identical(_nonStop?.$1, lib)) _nonStop = (lib, NonStopChannels(lib));
+    return _nonStop!.$2;
+  }
+
   /// Every channel showing [title] now, best first, then later showings.
   Future<List<Airing>> airingsOf(String title) async {
     try {

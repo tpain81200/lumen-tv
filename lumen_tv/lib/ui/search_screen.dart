@@ -159,8 +159,8 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _results(AppState app, DateTime now) {
-    final shows = mergeShows(
-        _query, [for (final h in _programmes) Airing(h.channel, h.programme)], _titles, now);
+    final shows = mergeShows(_query, [for (final h in _programmes) Airing(h.channel, h.programme)],
+        _titles, now, app.nonStop);
     final showTiles = [for (final h in shows.take(60)) _showTile(h, now)];
     final label = app.vod != null ? 'Shows & movies' : 'Shows';
     final none = app.guideLoading ? 'Guide still loading…' : 'No matching shows';
@@ -205,8 +205,14 @@ class _SearchScreenState extends State<SearchScreen> {
   /// "On now on 3 channels · Series · 1989".
   Widget _showTile(ShowHit h, DateTime now) {
     final t = h.vod;
-    final on =
-        h.airings.where((a) => a.programme.isLiveAt(now)).map((a) => a.channel).toSet().toList();
+    final on = {
+      for (final c in [
+        for (final a in h.airings)
+          if (a.programme.isLiveAt(now)) a.channel,
+        ...h.nonStop,
+      ])
+        c.id: c
+    }.values.toList();
     final next = h.airings.where((a) => a.programme.start.isAfter(now)).fold<Airing?>(
         null, (m, a) => m == null || a.programme.start.isBefore(m.programme.start) ? a : m);
     final tv = on.length == 1

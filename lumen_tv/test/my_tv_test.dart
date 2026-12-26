@@ -37,6 +37,52 @@ void main() {
     expect(topicsOf(lib)[Topic.news], isNull);
   });
 
+  test('24/7 channels are found by name for the show they play', () {
+    final n = NonStopChannels(Library(const [
+      Category('s', '24/7 Comedy'),
+      Category('m', '24/7 Movie Series'),
+      Category('k', '24/7 Movie Categories'),
+      Category('u', 'USA Entertainment'),
+    ], [
+      ch('cops', 'Cops', 's'),
+      ch('hells', '24/7 Hells Kitchen US', 's'),
+      ch('will', '24/7:: Will and Grace | SD', 's'),
+      ch('first', 'The First 48 S01-S11', 's'),
+      ch('who63', 'Doctor Who (1963)', 's'),
+      ch('who05', 'Doctor Who (2005)', 's'),
+      ch('iron', '24/7 Ironside 1967', 's'),
+      ch('sealab', 'Sealab 2021', 's'),
+      ch('us', 'This Is Us', 's'),
+      ch('magnum', '24/7 Magnum P.I (1980)', 's'),
+      ch('uk', 'The Office Uk', 's'),
+      ch('office', '24/7 The Office', 's'),
+      ch('ff', 'Transporter', 'm'),
+      ch('zombie', '24/7 Zombie', 'k'),
+      ch('plain', 'Friends', 'u'),
+      ch('named', '24/7 Friends', 'u'),
+    ]));
+    List<String> ids(String t, {String? year, bool? movie = false}) =>
+        [for (final c in n.of(t, year: year, movie: movie)) c.id];
+    expect(ids('Cops', year: '1989'), ['cops']);
+    expect(ids('The Office', year: '2005'), ['office', 'uk']);
+    expect(ids('Highway Cops'), isEmpty);
+    expect(ids("Hell's Kitchen", year: '2005'), ['hells']);
+    expect(ids('Will & Grace'), ['will']);
+    expect(ids('The First 48'), ['first']);
+    expect(ids('Doctor Who', year: '2005'), ['who05']);
+    expect(ids('Doctor Who'), ['who63', 'who05']);
+    expect(ids('Ironside', year: '1967'), ['iron']);
+    expect(ids('Ironside', year: '2013'), isEmpty);
+    expect(ids('Sealab 2021', year: '2000'), ['sealab']);
+    expect(ids('This Is Us', year: '2016'), ['us']);
+    expect(ids('Magnum, P.I.', year: '1980'), ['magnum']);
+    expect(ids('Friends'), ['named']); // a plain channel isn't one
+    expect(ids('The Transporter', movie: true), ['ff']);
+    expect(ids('Transporter'), isEmpty); // the series isn't the films
+    expect(ids('Zombie', movie: true), isEmpty);
+    expect(ids('???'), isEmpty);
+  });
+
   test('suggested channels: followed shows, then lately watched, then a mix', () {
     Channel c(String id, String name, String cat, {bool guide = true}) =>
         Channel(id: id, number: 1, name: name, url: '', categoryId: cat, epgId: guide ? id : null);
