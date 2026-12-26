@@ -274,7 +274,7 @@ class _CardRow extends StatelessWidget {
                   ],
                 ]),
           ),
-          SizedBox(
+          RowFocus(child: SizedBox(
             height: ShowTile.widthFor(context) * 9 / 16 + 86,
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {
@@ -294,7 +294,7 @@ class _CardRow extends StatelessWidget {
                 },
               ),
             ),
-          ),
+          )),
         ]),
       ),
     );

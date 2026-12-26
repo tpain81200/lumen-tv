@@ -703,7 +703,7 @@ class _ChannelRowState extends State<_ChannelRow> {
             ],
           ]),
         ),
-        SizedBox(
+        RowFocus(child: SizedBox(
           height: h + 84,
           child: ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {
@@ -741,7 +741,7 @@ class _ChannelRowState extends State<_ChannelRow> {
               },
             ),
           ),
-        ),
+        )),
       ]),
     );
   }

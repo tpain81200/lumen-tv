@@ -519,3 +519,29 @@ class GroupChip extends StatelessWidget {
     );
   }
 }
+
+/// A row of cards where Left and Right stop at the ends. Otherwise the focus
+/// would go to the nearest card of another row.
+class RowFocus extends StatelessWidget {
+  final Widget child;
+  const RowFocus({super.key, required this.child});
+
+  static KeyEventResult _onKey(FocusNode row, KeyEvent e) {
+    final left = e.logicalKey == LogicalKeyboardKey.arrowLeft;
+    if (!left && e.logicalKey != LogicalKeyboardKey.arrowRight || e is KeyUpEvent) {
+      return KeyEventResult.ignored;
+    }
+    final now = FocusManager.instance.primaryFocus;
+    if (now == null || now.context == null) return KeyEventResult.ignored;
+    final x = now.rect.center.dx;
+    final more = row.traversalDescendants.any((n) =>
+        n != now &&
+        n.context != null &&
+        (left ? n.rect.center.dx < x - 1 : n.rect.center.dx > x + 1));
+    return more ? KeyEventResult.ignored : KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Focus(canRequestFocus: false, skipTraversal: true, onKeyEvent: _onKey, child: child);
+}

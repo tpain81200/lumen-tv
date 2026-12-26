@@ -444,7 +444,7 @@ class _PosterRowState extends State<PosterRow> with AutomaticKeepAliveClientMixi
             ],
           ]),
         ),
-        SizedBox(
+        RowFocus(child: SizedBox(
           // Room for the focused card to grow and glow without clipping.
           height: h + 28,
           child: items == null
@@ -493,7 +493,7 @@ class _PosterRowState extends State<PosterRow> with AutomaticKeepAliveClientMixi
                     },
                   ),
                 ),
-        ),
+        )),
       ]),
     );
   }
