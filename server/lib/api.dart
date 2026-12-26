@@ -10,11 +10,14 @@ import 'package:shelf_static/shelf_static.dart';
 
 import 'auth.dart';
 import 'catalog.dart';
+import 'pictures.dart';
 import 'prefs.dart';
 import 'services.dart';
 import 'streams.dart';
+import 'teams.dart' show Team;
 import 'vod.dart';
 
+part 'pictures_api.dart';
 part 'vod_api.dart';
 
 final _idRe = RegExp(r'^[A-Za-z0-9_.:\-]{1,200}$');
@@ -213,6 +216,8 @@ class Api {
         return _json({'ok': true});
       case ('GET', 'guide'):
         return _guide(r);
+      case ('POST', 'pictures'):
+        return _pictures(r);
       case ('GET', 'search'):
         return _search(r);
       case ('POST', 'watch'):

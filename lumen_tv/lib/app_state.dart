@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'device.dart';
 import 'models.dart';
 import 'my_tv.dart';
+import 'pictures.dart';
 import 'playback.dart';
 import 'search.dart';
 import 'server_api.dart';
@@ -646,6 +647,7 @@ class AppState extends ChangeNotifier {
     _reminders.clear();
     airings = const {};
     _fullGuide = const {};
+    pictures.clear();
     _guide.clear();
     library = null;
     error = null;
@@ -970,6 +972,18 @@ class AppState extends ChangeNotifier {
         (fav.contains(c.id) ? 100000 : 0) +
         (_recent.contains(c.id) ? 50000 : 0) +
         (region[regionOf(categoryName(c.categoryId))] ?? 0);
+  }
+
+  /// Pictures for what's on.
+  final PictureStore pictures = PictureStore();
+
+  /// The picture for [p] on [c]; without a programme, for what [c] plays
+  /// around the clock, or for [show]. Null until it's known.
+  ShowArt? artFor(Channel? c, Programme? p, {String? show}) {
+    if (source is! ServerSource) return null;
+    if (c != null && p != null) return pictures.of(c, p);
+    final name = show ?? (c == null ? null : nonStop?.showOn(c));
+    return name == null || name.isEmpty ? null : pictures.ofShow(name);
   }
 
   (Library, NonStopChannels)? _nonStop;

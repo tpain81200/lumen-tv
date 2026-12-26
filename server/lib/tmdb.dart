@@ -6,6 +6,7 @@ import 'package:lumen_core/sources/net.dart' show userAgent;
 import 'package:lumen_core/vod.dart';
 
 import 'catalog.dart' show log;
+import 'pictures.dart' show pictureKey;
 
 /// What's popular, from The Movie Database (themoviedb.org): its popular,
 /// trending and most-rated movies and series, fetched once a day through
@@ -45,6 +46,26 @@ class Tmdb {
     }).timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) throw _TmdbError(res.statusCode);
     return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  /// A wide picture of the series or film called [name]. Returns whether TMDB
+  /// could be asked, and the picture's address if it has one.
+  Future<(bool, String?)> pictureOf(String name, VodKind kind) async {
+    try {
+      final j = await _get('search/${kind == VodKind.movie ? 'movie' : 'tv'}',
+          {'query': name, 'include_adult': 'false'});
+      final want = pictureKey(name);
+      for (final r in (j['results'] as List? ?? const [])) {
+        if (r is! Map || r['backdrop_path'] is! String) continue;
+        final names = [r['title'], r['name'], r['original_title'], r['original_name']];
+        if (names.any((n) => n is String && pictureKey(n) == want)) {
+          return (true, 'https://image.tmdb.org/t/p/w780${r['backdrop_path']}');
+        }
+      }
+      return (true, null);
+    } catch (_) {
+      return (false, null);
+    }
   }
 
   /// Loads the lists (a few hundred titles of each kind). Returns whether it

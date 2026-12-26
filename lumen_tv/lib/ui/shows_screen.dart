@@ -10,6 +10,7 @@ import '../vod/vod_data.dart';
 import 'live_show.dart';
 import 'programme_sheet.dart';
 import 'shell.dart';
+import 'show_picture.dart';
 import 'tv_widgets.dart';
 import 'vod_widgets.dart';
 
@@ -191,7 +192,7 @@ class _ShowsScreenState extends State<ShowsScreen> {
     final p = c.programme, ch = c.channel;
     final live = ch != null && (p == null || p.isLiveAt(now));
     void page() => openShow(context, c.show);
-    return _ShowTile(
+    return ShowTile(
       key: ValueKey(c.id),
       node: _nodes[c.id] ??= FocusNode(debugLabel: 'show ${c.id}'),
       title: c.title,
@@ -203,7 +204,9 @@ class _ShowsScreenState extends State<ShowsScreen> {
                   ? '${ch.name}  ·  until ${hm(p.end)}'
                   : '${_when(p, now)}  ·  ${ch.name}',
       art: _art[c.show],
+      show: c.show,
       channel: ch,
+      programme: p,
       live: live,
       progress: live ? p?.progressAt(now) : null,
       bell: p != null && app.hasReminder(ch!, p),
@@ -220,13 +223,15 @@ class _ShowsScreenState extends State<ShowsScreen> {
     final ch = app.channelById(r.channelId);
     final at = Programme(title: r.title, description: '', start: r.start, end: r.start);
     final id = 'reminder ${r.id}';
-    return _ShowTile(
+    return ShowTile(
       key: ValueKey(id),
       node: _nodes[id] ??= FocusNode(debugLabel: id),
       title: r.title,
       sub: '${_when(at, now)}${ch == null ? '' : '  ·  ${ch.name}'}',
       art: _art[showOf(r.title)],
+      show: showOf(r.title),
       channel: ch,
+      programme: at,
       bell: true,
       onSelect: () => _openReminder(app, r),
       onLongSelect: () => openShow(context, showOf(r.title)),
@@ -270,7 +275,7 @@ class _CardRow extends StatelessWidget {
                 ]),
           ),
           SizedBox(
-            height: _ShowTile.widthFor(context) * 9 / 16 + 86,
+            height: ShowTile.widthFor(context) * 9 / 16 + 86,
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {
                 PointerDeviceKind.touch,
@@ -292,105 +297,6 @@ class _CardRow extends StatelessWidget {
           ),
         ]),
       ),
-    );
-  }
-}
-
-/// A wide picture with the show's name and when it's on underneath.
-class _ShowTile extends StatelessWidget {
-  final FocusNode node;
-  final String title;
-  final String sub;
-  final VodTitle? art;
-  final Channel? channel;
-  final bool live;
-  final double? progress;
-  final bool bell;
-  final VoidCallback onSelect;
-  final VoidCallback onLongSelect;
-
-  const _ShowTile({
-    super.key,
-    required this.node,
-    required this.title,
-    required this.sub,
-    required this.art,
-    required this.channel,
-    this.live = false,
-    this.progress,
-    this.bell = false,
-    required this.onSelect,
-    required this.onLongSelect,
-  });
-
-  static double widthFor(BuildContext context) => isCompact(context) ? 220 : 268;
-
-  @override
-  Widget build(BuildContext context) {
-    final w = widthFor(context), h = w * 9 / 16;
-    final picture = art?.backdrop ?? art?.poster;
-    final logo = DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF1E3A40), Ui.raised]),
-      ),
-      child: Center(
-        child: channel != null
-            ? ChannelLogo(channel!.logo, size: 72)
-            : const Icon(Icons.tv_rounded, size: 44, color: Ui.faint),
-      ),
-    );
-    return SizedBox(
-      width: w,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        LiftCard(
-          width: w,
-          height: h,
-          lift: 1.05,
-          focusNode: node,
-          onSelect: onSelect,
-          onLongSelect: onLongSelect,
-          child: Stack(fit: StackFit.expand, children: [
-            Artwork(picture,
-                alignment: art?.backdrop != null ? Alignment.center : const Alignment(0, -0.6),
-                cacheWidth: 560,
-                fallback: logo),
-            if (live)
-              Positioned(
-                left: 10,
-                top: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(color: Ui.live, borderRadius: BorderRadius.circular(5)),
-                  child: const Text('LIVE',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-                ),
-              ),
-            if (bell)
-              Positioned(
-                right: 8,
-                top: 8,
-                child: Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: const BoxDecoration(color: Color(0xB3080B11), shape: BoxShape.circle),
-                  child: const Icon(Icons.notifications_active_rounded, size: 16, color: accent),
-                ),
-              ),
-            if (progress != null)
-              Positioned(left: 10, right: 10, bottom: 8, child: ProgressLine(progress!, height: 4)),
-          ]),
-        ),
-        const SizedBox(height: 11),
-        Text(title,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: Ui.label.copyWith(fontSize: 16)),
-        const SizedBox(height: 2),
-        Text(sub,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Ui.caption.copyWith(fontSize: 13, color: live ? accent : Ui.dim)),
-      ]),
     );
   }
 }

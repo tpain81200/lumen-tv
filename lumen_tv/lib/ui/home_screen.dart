@@ -9,6 +9,7 @@ import '../models.dart';
 import '../playback.dart';
 import 'group_picker.dart';
 import 'shell.dart';
+import 'show_picture.dart';
 import 'tv_widgets.dart';
 
 /// Channel list page: groups on the left, channels, and the live preview with
@@ -420,6 +421,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
+    final compact = isCompact(context);
     final inFavs = app.selectedCategory == AppState.favId;
     if (!inFavs && _moving != null) _moving = null;
     return Focus(
@@ -463,13 +465,24 @@ class _HomeScreenState extends State<HomeScreen> {
                   : inFavs && !pointerUi
                       ? _favouriteMenu(ch)
                       : app.toggleFavorite(ch),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               child: Row(children: [
                 SizedBox(
-                  width: 52,
+                  width: compact ? 42 : 52,
                   child: Text('${ch.number}', style: const TextStyle(color: muted, fontSize: 15)),
                 ),
-                ChannelLogo(ch.logo, size: 40),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(7),
+                  child: SizedBox(
+                    width: 85,
+                    height: 48,
+                    child: ShowPicture(
+                        channel: ch,
+                        programme: now,
+                        cacheWidth: 240,
+                        fallback: LogoBackdrop(ch, size: 40)),
+                  ),
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -548,7 +561,18 @@ class _InfoPanel extends StatelessWidget {
             child: SingleChildScrollView(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            ChannelLogo(ch.logo, size: 72),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: 142,
+                height: 80,
+                child: ShowPicture(
+                    channel: ch,
+                    programme: current,
+                    cacheWidth: 400,
+                    fallback: LogoBackdrop(ch, size: 64)),
+              ),
+            ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

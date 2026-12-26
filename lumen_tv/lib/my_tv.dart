@@ -208,6 +208,12 @@ String _looseKey(String title) {
 class NonStopChannels {
   final Map<String, List<({Channel channel, int? year, bool films, bool country})>> _byKey = {};
 
+  /// What each channel plays, by channel id.
+  final Map<String, String> _shows = {};
+
+  /// The show [c] plays around the clock, or null.
+  String? showOn(Channel c) => _shows[c.id];
+
   NonStopChannels(Library lib) {
     final groups = {for (final c in lib.categories) c.id: c.name};
     for (final c in lib.channels) {
@@ -234,6 +240,11 @@ class NonStopChannels {
       }
 
       add(name, year);
+      _shows[c.id] = name
+          .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+          .replaceFirst(_yearAtEnd, '')
+          .replaceFirst(_countryAtEnd, '')
+          .trim();
       // The end can be part of the title ("Sealab 2021", "This Is Us") or say
       // which version it is ("Ironside 1967", "Top Gear US"): either will do.
       if (_yearAtEnd.firstMatch(name) case final m?) {

@@ -8,8 +8,10 @@ import 'package:lumen_core/sources/xtream.dart';
 
 import 'catalog.dart';
 import 'config.dart';
+import 'pictures.dart';
 import 'prefs.dart';
 import 'streams.dart';
+import 'teams.dart';
 import 'tmdb.dart';
 import 'vod.dart';
 
@@ -38,6 +40,12 @@ class Services {
 
   /// Posters and pictures for movies and series (all services).
   late final ImageStore images = ImageStore('$cacheDir/vodimg');
+
+  /// Pictures for what's on live TV (all services).
+  late final Pictures pictures = Pictures(
+      tmdb: tmdb,
+      teams: Teams(File('$cacheDir/teams.json')),
+      cache: File('$cacheDir/pictures.json'));
   late String activeId;
 
   Services(List<SourceConfig> configs,

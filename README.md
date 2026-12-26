@@ -39,6 +39,9 @@ server" on the sign-in screen). Shared favourites, several services and the webs
   press OK on a later show, or hold OK on one that's on now.
 - Search lists each show once: its page has the channels showing it now and
   later, and its seasons if it's on demand.
+- What's on has a picture on Home, Live and My Shows: from the on-demand titles,
+  TMDB (with a key), or both teams' logos for a game (from ESPN's public team
+  lists). This product uses the TMDB API but is not endorsed or certified by TMDB.
 - The categories above the guide can be reordered, hidden and added to with
   Edit, the last button in the row.
 - A show's page and My Shows also list 24/7 channels that play it, found by
@@ -129,7 +132,7 @@ Settings (in `.env`):
 | `LUMEN_REQUIRE_MULLVAD` | `true`: only stream when traffic goes through Mullvad |
 | `LUMEN_REFRESH_HOURS` | How often to reload the channel list and guide (default 6) |
 | `LUMEN_PORT` | Port to listen on (default 8097) |
-| `LUMEN_TMDB_KEY` | Optional free [TMDB](https://www.themoviedb.org/settings/api) key: sorts movies and series by popularity |
+| `LUMEN_TMDB_KEY` | Optional free [TMDB](https://www.themoviedb.org/settings/api) key: sorts movies and series by popularity, and finds pictures for what's on |
 
 Services can also be added and removed from the apps (Settings → TV service);
 those are kept in `data/`, along with where each movie and episode was left

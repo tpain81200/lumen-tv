@@ -6,8 +6,10 @@ import 'package:go_router/go_router.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import '../pictures.dart';
 import '../vod/vod_data.dart';
 import 'shell.dart';
+import 'show_picture.dart';
 import 'tv_widgets.dart';
 import 'vod_browse_screen.dart' show openTitle;
 import 'vod_widgets.dart';
@@ -328,41 +330,12 @@ class _Hero extends StatelessWidget {
             alignment: Alignment.topCenter, cacheWidth: 1280, fallback: const SizedBox()),
       );
     } else if (t != null) {
-      // No wide picture: the poster as a card, on a soft glow.
-      picture = Stack(fit: StackFit.expand, children: [
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment(0.2, -0.1),
-              radius: 0.9,
-              colors: [Color(0x262EC4B6), Color(0x00080B11)],
-            ),
-          ),
-        ),
-        Align(
-          alignment: const Alignment(0.2, -0.1),
-          child: FractionallySizedBox(
-            heightFactor: 0.88,
-            child: AspectRatio(
-              aspectRatio: 2 / 3,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(Ui.rLg),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0xAA000000), blurRadius: 30, offset: Offset(0, 14))
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(Ui.rLg),
-                  child: Artwork(t.poster, cacheWidth: 400, fallback: PosterFallback(t.title)),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ]);
+      picture = _PosterGlow(t.poster, t.title);
     } else if (ch != null) {
-      picture = _LogoGlow(ch);
+      picture = ListenableBuilder(
+        listenable: app.pictures,
+        builder: (context, _) => _channelPicture(app.artFor(ch, app.nowOn(ch, now)), ch),
+      );
     } else {
       picture = const SizedBox();
     }
@@ -414,6 +387,21 @@ class _Hero extends StatelessWidget {
         ),
       ),
     ]);
+  }
+
+  /// What's on [ch], when it isn't the one playing.
+  Widget _channelPicture(ShowArt? art, Channel ch) {
+    final pic = art?.picture;
+    if (art != null && art.teams.length == 2) {
+      return Feathered(child: GamePicture(art.teams[0], art.teams[1]));
+    }
+    if (pic == null) return _LogoGlow(ch);
+    if (art!.tall) return _PosterGlow(pic, ch.name);
+    return Feathered(
+      child: SizedBox.expand(
+          child: Artwork(pic,
+              alignment: Alignment.topCenter, cacheWidth: 1280, fallback: const SizedBox())),
+    );
   }
 
   Widget _channelText(AppState app, Channel ch, bool isFeatured) {
@@ -525,6 +513,47 @@ class _Hero extends StatelessWidget {
       );
 }
 
+/// No wide picture: the poster as a card, on a soft glow.
+class _PosterGlow extends StatelessWidget {
+  final String? poster;
+  final String title;
+  const _PosterGlow(this.poster, this.title);
+
+  @override
+  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0.2, -0.1),
+              radius: 0.9,
+              colors: [Color(0x262EC4B6), Color(0x00080B11)],
+            ),
+          ),
+        ),
+        Align(
+          alignment: const Alignment(0.2, -0.1),
+          child: FractionallySizedBox(
+            heightFactor: 0.88,
+            child: AspectRatio(
+              aspectRatio: 2 / 3,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(Ui.rLg),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0xAA000000), blurRadius: 30, offset: Offset(0, 14))
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(Ui.rLg),
+                  child: Artwork(poster, cacheWidth: 400, fallback: PosterFallback(title)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]);
+}
+
 /// A channel with no live picture: its logo, large, on a soft glow.
 class _LogoGlow extends StatelessWidget {
   final Channel ch;
@@ -601,7 +630,7 @@ class _ChannelRowState extends State<_ChannelRow> {
           ]),
         ),
         SizedBox(
-          height: h + 28,
+          height: h + 84,
           child: ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {
               PointerDeviceKind.touch,
@@ -618,10 +647,14 @@ class _ChannelRowState extends State<_ChannelRow> {
                 final ch = widget.channels[i];
                 final p = app.nowOn(ch, widget.now);
                 final playing = app.playback.current?.id == ch.id;
-                return LiftCard(
+                return ShowTile(
                   width: w,
-                  height: h,
-                  lift: 1.06,
+                  title: p?.title ?? ch.name,
+                  sub: p == null ? 'No programme info' : ch.name,
+                  channel: ch,
+                  programme: p,
+                  progress: p?.progressAt(widget.now),
+                  playing: playing,
                   onSelect: () => widget.onSelect(ch),
                   onLongSelect: () => app.toggleFavorite(ch),
                   onFocusChange: (f) {
@@ -629,36 +662,6 @@ class _ChannelRowState extends State<_ChannelRow> {
                     widget.onFocus(ch);
                     settleRow(this.context); // the row's, not the card's
                   },
-                  child: Container(
-                    color: Ui.raised,
-                    padding: const EdgeInsets.all(12),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        ChannelLogo(ch.logo, size: 34),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(ch.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Ui.label.copyWith(fontSize: 14)),
-                        ),
-                        if (playing)
-                          const Icon(Icons.volume_up_rounded, size: 16, color: Ui.accentBright),
-                      ]),
-                      const Spacer(),
-                      Text(p?.title ?? 'No programme info',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: p == null ? Ui.faint : Ui.text)),
-                      if (p != null) ...[
-                        const SizedBox(height: 8),
-                        ProgressLine(p.progressAt(widget.now), height: 3),
-                      ],
-                    ]),
-                  ),
                 );
               },
             ),
