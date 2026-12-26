@@ -3,11 +3,15 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb, listEquals, setEquals;
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
+import 'package:lumen_core/now/guide.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'device.dart';
+import 'local_now.dart';
 import 'models.dart';
 import 'my_tv.dart';
+import 'on_now.dart';
 import 'pictures.dart';
 import 'playback.dart';
 import 'search.dart';
@@ -97,7 +101,7 @@ class AppState extends ChangeNotifier {
     if (s is XtreamSource) {
       return _vodRepo is DirectVodRepo && (_vodRepo as DirectVodRepo).source == s
           ? _vodRepo
-          : _vodRepo = DirectVodRepo(s, _prefs);
+          : _vodRepo = (DirectVodRepo(s, _prefs)..onLoaded = local.rank);
     }
     if (s is ServerSource && serverStatus['vod'] == true) return _vodRepo ??= ServerVodRepo();
     return null;
@@ -691,6 +695,7 @@ class AppState extends ChangeNotifier {
       await _prefs.setString('serverUrl', ServerApi.base.toString());
       await _prefs.setString('serverCookie', ServerApi.cookie!);
     }
+    pictures.clear();
     source = ServerSource();
     playback.direct = false;
     _loadLocalFavourites();
@@ -722,6 +727,7 @@ class AppState extends ChangeNotifier {
     ServerApi.configure(null, null);
     playback.stop();
     playback.direct = true;
+    pictures.clear();
     source = x;
     _loadLocalFavourites();
     signedIn = true;
@@ -732,6 +738,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> signOut() async {
     playback.stop();
+    pictures.clear();
     if (direct) {
       await _prefs.remove(_directKey);
       source = ServerSource();
@@ -870,6 +877,9 @@ class AppState extends ChangeNotifier {
   List<Reminder> get reminders =>
       _reminders.values.toList()..sort((a, b) => a.start.compareTo(b.start));
 
+  /// A setting kept elsewhere changed.
+  void settingsChanged() => notifyListeners();
+
   Channel? channelById(String id) => _byId[id];
 
   bool follows(String title) => shows.any((s) => isShow(s, title));
@@ -974,13 +984,38 @@ class AppState extends ChangeNotifier {
         (region[regionOf(categoryName(c.categoryId))] ?? 0);
   }
 
+  /// Finds games, pictures and what's popular when there's no server to do it.
+  late final LocalNow local = LocalNow(this, _prefs);
+
+  /// Replaceable for tests: what's on now, from the server if there is one
+  /// (null: it can't tell).
+  late Future<Map<String, dynamic>?> Function() askOnNow = () async {
+    if (direct) return local.onNow();
+    final r = await http
+        .get(ServerApi.url('/api/now'), headers: ServerApi.headers)
+        .timeout(const Duration(seconds: 20));
+    return r.statusCode == 200 ? jsonDecode(r.body) as Map<String, dynamic> : null;
+  };
+
+  /// Games, films and shows on now for Home. Null: not known.
+  Future<OnNow?> onNow() async {
+    if (source is! ServerSource && !direct) return null;
+    try {
+      final j = await askOnNow();
+      return j == null ? null : OnNow.parse(j, _byId, _channelRank());
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Pictures for what's on.
-  final PictureStore pictures = PictureStore();
+  late final PictureStore pictures = PictureStore()
+    ..ask = (b) => direct ? local.pictures(b) : PictureStore.post(b);
 
   /// The picture for [p] on [c]; without a programme, for what [c] plays
   /// around the clock, or for [show]. Null until it's known.
   ShowArt? artFor(Channel? c, Programme? p, {String? show}) {
-    if (source is! ServerSource) return null;
+    if (source is! ServerSource && !direct) return null;
     if (c != null && p != null) return pictures.of(c, p);
     final name = show ?? (c == null ? null : nonStop?.showOn(c));
     return name == null || name.isEmpty ? null : pictures.ofShow(name);
@@ -1135,8 +1170,9 @@ class AppState extends ChangeNotifier {
     guideError = null;
     notifyListeners();
     try {
-      final g = await loadXmltv(url, ids);
+      final (g, first) = await loadGuideAndGames(url, ids);
       if (token != _guideToken) return;
+      local.games.remember(first, DateTime.now());
       _fullGuide = g;
       _guide.clear();
     } catch (e) {

@@ -4,13 +4,13 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:lumen_core/now/tmdb.dart';
 import 'package:lumen_core/sources/net.dart';
 import 'package:lumen_core/sources/xtream.dart';
 import 'package:lumen_core/vod.dart';
 
 import 'catalog.dart' show log;
 import 'streams.dart' show redactUrls;
-import 'tmdb.dart';
 
 /// Movies and series of one Xtream service. Loaded the first time someone
 /// opens Movies or Series (it's big), then kept for [maxAge].

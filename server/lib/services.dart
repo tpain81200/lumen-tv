@@ -3,16 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:lumen_core/now/pictures.dart';
+import 'package:lumen_core/now/tmdb.dart';
 import 'package:lumen_core/sources/net.dart';
 import 'package:lumen_core/sources/xtream.dart';
 
 import 'catalog.dart';
 import 'config.dart';
-import 'pictures.dart';
 import 'prefs.dart';
 import 'streams.dart';
-import 'teams.dart';
-import 'tmdb.dart';
 import 'vod.dart';
 
 /// The IPTV services set up on this server, and which one everyone is watching.
@@ -42,9 +41,9 @@ class Services {
   late final ImageStore images = ImageStore('$cacheDir/vodimg');
 
   /// Pictures for what's on live TV (all services).
-  late final Pictures pictures = Pictures(
+  late final Pictures pictures = Pictures.inFile(
       tmdb: tmdb,
-      teams: Teams(),
+      teams: Catalog.teams,
       cache: File('$cacheDir/pictures.json'));
   late String activeId;
 

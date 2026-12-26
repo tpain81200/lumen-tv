@@ -2,17 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:lumen_core/sources/net.dart' show userAgent;
-import 'package:lumen_core/vod.dart';
 
-import 'catalog.dart' show log;
+import '../log.dart';
+import '../sources/net.dart' show userAgent;
+import '../vod.dart';
 import 'pictures.dart' show pictureKey;
 
 /// What's popular, from The Movie Database (themoviedb.org): its popular,
-/// trending and most-rated movies and series, fetched once a day through
-/// the VPN. Providers don't say how many people rated a title; TMDB does.
+/// trending and most-rated movies and series, fetched once a day. Providers don't say how many people rated a title; TMDB does.
 ///
-/// Needs a free TMDB key: LUMEN_TMDB_KEY, either the v3 "API key" or the
+/// Needs a free TMDB key (the server's LUMEN_TMDB_KEY, or the app's setting), either the v3 "API key" or the
 /// v4 "API read access token". The key never appears in logs or errors.
 class Tmdb {
   final String key;
@@ -25,6 +24,48 @@ class Tmdb {
 
   Tmdb(this.key, {Uri? base, this.maxAge = const Duration(hours: 24)})
       : base = base ?? Uri.parse('https://api.themoviedb.org/3/');
+
+  /// Whether TMDB takes the key: null if so, or what's wrong.
+  Future<String?> check() async {
+    try {
+      await _get('configuration', const {});
+      return null;
+    } on _TmdbError catch (e) {
+      return e.status == 401 ? "TMDB doesn't know that key." : 'TMDB answered HTTP ${e.status}.';
+    } catch (e) {
+      final s = describeTmdbError(e);
+      return '${s[0].toUpperCase()}${s.substring(1)}.';
+    }
+  }
+
+  /// The lists, to keep between runs of the app.
+  Map<String, dynamic> save() => {
+        'at': loadedAt?.millisecondsSinceEpoch,
+        for (final k in VodKind.values)
+          k.name: [
+            for (final t in titles(k))
+              [t.title, t.original, t.year, t.popularity, t.votes, t.rating]
+          ],
+      };
+
+  void restore(Map<String, dynamic> j) {
+    final out = <VodKind, List<TmdbTitle>>{
+      for (final k in VodKind.values)
+        k: [
+          for (final t in j[k.name] as List)
+            TmdbTitle(
+              title: t[0] as String,
+              original: t[1] as String,
+              year: t[2] as int?,
+              popularity: (t[3] as num).toDouble(),
+              votes: t[4] as int,
+              rating: (t[5] as num).toDouble(),
+            )
+        ],
+    };
+    loadedAt = DateTime.fromMillisecondsSinceEpoch(j['at'] as int);
+    _titles.addAll(out);
+  }
 
   List<TmdbTitle> titles(VodKind k) => _titles[k] ?? const [];
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:lumen_core/log.dart' as core;
 import 'package:lumen_server/api.dart';
 import 'package:lumen_server/auth.dart';
 import 'package:lumen_server/catalog.dart';
@@ -10,6 +11,7 @@ import 'package:lumen_server/streams.dart';
 import 'package:shelf/shelf_io.dart' as io;
 
 Future<void> main() async {
+  core.log = log;
   final cfg = Config.fromEnvironment();
   for (final d in [cfg.hlsDir, cfg.cacheDir, cfg.dataDir]) {
     await Directory(d).create(recursive: true);

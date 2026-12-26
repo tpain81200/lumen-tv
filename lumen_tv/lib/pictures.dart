@@ -28,7 +28,12 @@ class ShowArt {
 
   static ShowArt? parse(dynamic j) {
     if (j is! Map) return null;
-    String? url(dynamic t) => t is String ? ServerApi.url('/api/vod/img/$t').toString() : null;
+    // The server's own copy, or (without a server) where the picture is.
+    String? url(dynamic t) => t is! String
+        ? null
+        : t.startsWith('http')
+            ? t
+            : ServerApi.url('/api/vod/img/$t').toString();
     final teams = [
       for (final t in j['v'] as List? ?? const [])
         TeamArt('${t['n']}', url(t['l']) ?? '', int.tryParse('${t['c']}', radix: 16)),
@@ -47,7 +52,7 @@ class _Entry {
   int tries = 0;
 }
 
-/// Pictures for what's on, from the server. Asking for one that isn't known
+/// Pictures for what's on, from the server (or [LocalNow] without one). Asking for one that isn't known
 /// yet fetches it (many at a time) and tells listeners when it's there.
 class PictureStore extends ChangeNotifier {
   final Map<String, _Entry> _all = {};
@@ -58,10 +63,10 @@ class PictureStore extends ChangeNotifier {
   /// A server from before there were pictures.
   bool _none = false;
 
-  /// Replaceable for tests: {items, shows} -> {items, shows}.
-  Future<Map<String, dynamic>?> Function(Map<String, dynamic> body) ask = _post;
+  /// Who's asked: {items, shows} -> {items, shows}.
+  Future<Map<String, dynamic>?> Function(Map<String, dynamic> body) ask = post;
 
-  static Future<Map<String, dynamic>?> _post(Map<String, dynamic> body) async {
+  static Future<Map<String, dynamic>?> post(Map<String, dynamic> body) async {
     final r = await http
         .post(ServerApi.url('/api/pictures'),
             headers: {...ServerApi.headers, 'content-type': 'application/json'},

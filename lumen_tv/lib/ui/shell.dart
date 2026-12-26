@@ -11,6 +11,7 @@ import 'group_picker.dart';
 import 'programme_sheet.dart';
 import 'service_picker.dart';
 import 'sidebar.dart';
+import 'tmdb_key.dart';
 import 'top_bar.dart';
 import 'tv_widgets.dart';
 
@@ -261,6 +262,10 @@ class _AppShellState extends State<AppShell> {
                       item(Icons.live_tv_rounded, 'TV service',
                           () => then(() => showServicePicker(context)),
                           sub: app.serviceName),
+                    if (app.direct)
+                      item(Icons.image_outlined, 'Pictures and popularity',
+                          () => then(() => showTmdbKeyDialog(context)),
+                          sub: app.local.tmdbKey.isEmpty ? 'No TMDB key' : 'TMDB key set'),
                     item(Icons.refresh_rounded, 'Reload playlist', () => then(app.reload)),
                     const Padding(
                         padding: EdgeInsets.symmetric(vertical: 6), child: Divider(height: 1)),
@@ -311,6 +316,13 @@ class _AppShellState extends State<AppShell> {
               title: const Text('TV service'),
               subtitle: Text(app.serviceName),
               onTap: () => go(sheet, () => showServicePicker(context)),
+            ),
+          if (app.direct)
+            ListTile(
+              leading: const Icon(Icons.image_outlined),
+              title: const Text('Pictures and popularity'),
+              subtitle: Text(app.local.tmdbKey.isEmpty ? 'No TMDB key' : 'TMDB key set'),
+              onTap: () => go(sheet, () => showTmdbKeyDialog(context)),
             ),
           ListTile(
             leading: const Icon(Icons.refresh_rounded),

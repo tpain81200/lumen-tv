@@ -23,7 +23,23 @@ class League {
   /// Listings that are about this league, from their title.
   final RegExp words;
   final String? logo;
-  List<Team> teams = const [];
+  List<Team> _teams = const [];
+  List<Team> get teams => _teams;
+
+  /// Teams by full name, and by short name (which can be several teams').
+  Map<String, Team> _byName = const {};
+  Map<String, Set<Team>> _byShort = const {};
+  set teams(List<Team> l) {
+    _teams = l;
+    _byName = {for (final t in l.reversed) teamText(t.name): t};
+    _byShort = {};
+    for (final t in l) {
+      for (final s in t.short) {
+        (_byShort[teamText(s)] ??= {}).add(t);
+      }
+    }
+  }
+
   League(this.id, String words, [this.logo])
       : words = RegExp('\\b(?:$words)\\b', caseSensitive: false);
 }
@@ -121,19 +137,19 @@ class Teams {
   /// ("Tigers" is many colleges).
   Team? _find(League g, String name) {
     final n = teamText(name);
-    for (final t in g.teams) {
-      if (teamText(t.name) == n) return t;
-    }
-    final l = [
-      for (final t in g.teams)
-        if (t.short.any((s) => teamText(s) == n)) t
-    ];
-    return l.length == 1 ? l.first : null;
+    final l = g._byShort[n];
+    return g._byName[n] ?? (l != null && l.length == 1 ? l.first : null);
   }
 
   /// The two teams playing, or null when the listing doesn't say (or it isn't
   /// clear which teams it means).
   (Team, Team)? match(String title, String description) {
+    final g = game(title, description);
+    return g == null ? null : (g.$2, g.$3);
+  }
+
+  /// Like [match], with the leagues it can be (a college's teams share a name).
+  (List<League>, Team, Team)? game(String title, String description) {
     // "NFL Football: Bears at Packers"
     final colon = title.lastIndexOf(': ');
     final about = [
@@ -145,15 +161,17 @@ class Teams {
         .trim());
     if (m != null) {
       final found = <(Team, Team)>[];
+      final ids = <League>[];
       for (final g in about.isEmpty ? leagues : about) {
         final a = _find(g, m[1]!), b = _find(g, m[2]!);
         if (a == null || b == null || identical(a, b)) continue;
         found.add((a, b));
+        ids.add(g);
       }
       // Several leagues can agree (a college's football and basketball teams).
       if (found.isNotEmpty &&
           found.every((f) => f.$1.name == found[0].$1.name && f.$2.name == found[0].$2.name)) {
-        return found[0];
+        return (ids, found[0].$1, found[0].$2);
       }
       if (found.isNotEmpty) return null;
     }
@@ -162,13 +180,13 @@ class Teams {
     final first = teamText(description.split(RegExp(r'(?<=[a-z)]{2})[.!?]\s')).first);
     for (final g in about.isEmpty ? leagues : about) {
       final at = <(int, Team)>[];
-      for (final t in g.teams) {
-        final i = first.indexOf(teamText(t.name));
+      g._byName.forEach((name, t) {
+        final i = first.indexOf(name);
         if (i >= 0) at.add((i, t));
-      }
+      });
       if (at.length != 2) continue; // more than two: a round-up, not a game
       at.sort((a, b) => a.$1.compareTo(b.$1));
-      return (at[0].$2, at[1].$2);
+      return ([g], at[0].$2, at[1].$2);
     }
     return null;
   }

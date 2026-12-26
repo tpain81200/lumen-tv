@@ -20,9 +20,12 @@ const _closeTag = '</programme>';
 /// Keys are lower-cased channel ids. If [onlyIds] is given (lower-case),
 /// other channels are skipped. Keeps programmes from 3 h ago to 36 h ahead.
 Future<Map<String, List<Programme>>> loadXmltv(String url, Set<String>? onlyIds) =>
-    Isolate.run(() => _loadXmltv(url, onlyIds));
+    Isolate.run(() => loadXmltvHere(url, onlyIds, const Duration(hours: 3)));
 
-Future<Map<String, List<Programme>>> _loadXmltv(String url, Set<String>? onlyIds) async {
+/// The same without an isolate of its own, from [past] ago.
+
+Future<Map<String, List<Programme>>> loadXmltvHere(
+    String url, Set<String>? onlyIds, Duration past) async {
   final client = HttpClient()
     ..userAgent = userAgent
     ..connectionTimeout = const Duration(seconds: 30);
@@ -33,7 +36,7 @@ Future<Map<String, List<Programme>>> _loadXmltv(String url, Set<String>? onlyIds
       throw FetchException('Guide server answered HTTP ${res.statusCode}.');
     }
     final now = DateTime.now();
-    final from = now.subtract(const Duration(hours: 3));
+    final from = now.subtract(past);
     final to = now.add(const Duration(hours: 36));
     final out = <String, List<Programme>>{};
 

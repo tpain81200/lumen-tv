@@ -172,8 +172,12 @@ class VodLibrary {
   bool hasScores(VodKind k) => _scores(k).isNotEmpty;
   double? score(VodKind k, String id) => _scores(k)[id];
 
+  /// Goes up with each [setScores].
+  int scoresVersion = 0;
+
   /// Sets how popular titles are; groups and Popular are sorted by it.
   void setScores(VodKind k, Map<String, double> scores) {
+    scoresVersion++;
     _scores(k)
       ..clear()
       ..addAll(scores);

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lumen_core/vod.dart';
-import 'package:lumen_server/tmdb.dart';
+import 'package:lumen_core/now/tmdb.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import '../on_now.dart';
 import '../pictures.dart';
 import '../vod/vod_data.dart';
 import 'shell.dart';
@@ -24,7 +25,8 @@ class _Spot {
 
 /// Home: what's on now in the big preview (the channel playing, or a
 /// favourite), then rows: favourite channels with what they're showing,
-/// suggested channels, and popular movies and series. The preview follows
+/// suggested channels, games being played, films and shows on now, and popular
+/// movies and series. The preview follows
 /// the remote; Up from the first row returns to Watch.
 class HomeHub extends StatefulWidget {
   const HomeHub({super.key});
@@ -55,11 +57,42 @@ class _HomeHubState extends State<HomeHub> {
   List<Channel>? _suggested;
   Object? _suggestedFor;
 
+  /// Games, films and shows on now. Like the suggestions, they stay put while
+  /// one of the cards is focused.
+  OnNow? _on;
+  DateTime? _onAt;
+  Object? _onFor;
+  bool _onAsking = false;
+
+  Future<void> _loadOnNow() async {
+    final app = AppScope.read(context);
+    final lib = app.library;
+    if (_onAsking || lib == null) return;
+    _onAsking = true;
+    if (!identical(_onFor, lib)) _on = null; // another service's
+    _onFor = lib;
+    _onAt = DateTime.now();
+    final r = await app.onNow();
+    _onAsking = false;
+    if (!mounted) return;
+    if (r != null && identical(app.library, lib)) setState(() => _on = r);
+    if (r?.more ?? false) _onAt = DateTime.now().subtract(const Duration(minutes: 4, seconds: 40));
+  }
+
+  void _freshenOnNow() {
+    final at = _onAt;
+    if (!_active || (at != null && DateTime.now().difference(at).inMinutes < 5)) return;
+    if (at != null && !isCompact(context) && !_watch.hasFocus && _spot.value?.channel != null) return;
+    unawaited(_loadOnNow());
+  }
+
   @override
   void initState() {
     super.initState();
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
+      if (!mounted) return;
+      setState(() => _now = DateTime.now());
+      _freshenOnNow();
     });
   }
 
@@ -82,6 +115,7 @@ class _HomeHubState extends State<HomeHub> {
     if (active && (key != _vodFor || app.vodWatched.value != _seenWatched)) _loadVod();
     if (active && !_active) {
       _suggested = null;
+      _onAt = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !TickerMode.of(context)) return;
         final l = _last;
@@ -102,6 +136,7 @@ class _HomeHubState extends State<HomeHub> {
     final repo = app.vod;
     _vodFor = '${app.serviceId}|${app.direct}|${repo != null}';
     _seenWatched = app.vodWatched.value;
+    if (app.direct) _onAt = null; // popularity may have changed
     if (repo == null) {
       setState(() => _movies = _series = null);
       return;
@@ -140,6 +175,10 @@ class _HomeHubState extends State<HomeHub> {
       app.playback.current ??
       app.channelsFor(AppState.favId).firstOrNull ??
       app.channelsFor(AppState.allId).firstOrNull;
+
+  /// Whether what's on now has to be asked for: a new visit, or another list.
+  bool _needOnNow(AppState app) =>
+      _active && !_onAsking && (_onAt == null || !identical(_onFor, app.library));
 
   List<Channel> _favourites(AppState app) {
     final favs = app.channelsFor(AppState.favId);
@@ -181,8 +220,36 @@ class _HomeHubState extends State<HomeHub> {
       _suggestedFor = basis;
       _suggested = app.suggestions();
     }
+    if (_needOnNow(app)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _loadOnNow() : null);
     _askGuide(app, _suggested!);
-    final suggested = _suggested!.where((c) => app.nowOn(c, _now) != null).take(20).toList();
+    List<OnNowCard> still(List<OnNowCard>? l) =>
+        [for (final c in l ?? const <OnNowCard>[]) if (c.airing.programme.isLiveAt(_now)) c];
+    final games = still(_on?.games);
+    final inGames = {for (final g in games) ...g.channelIds};
+    final suggested = _suggested!
+        .where((c) => !inGames.contains(c.id) && app.nowOn(c, _now) != null)
+        .take(20)
+        .toList();
+    final shown = {for (final c in suggested) c.id};
+    final movies = still(_on?.movies).where((c) => !c.channelIds.any(shown.contains)).take(20).toList();
+    final shows = still(_on?.shows).where((c) => !c.channelIds.any(shown.contains)).take(20).toList();
+    Widget onNowRow(String key, String label, List<OnNowCard> cards) {
+      final channels = [for (final c in cards) c.channel];
+      return _ChannelRow(
+        key: ValueKey(key),
+        label: label,
+        channels: channels,
+        cards: cards,
+        now: _now,
+        width: compact ? 200 : 236,
+        onSelect: (ch) => _watchChannel(ch, channels),
+        onFocus: (ch) {
+          _spot.value = _Spot.channel(ch);
+          _askGuide(app, [ch]);
+        },
+      );
+    }
+
     final hasFavs = app.channelsFor(AppState.favId).isNotEmpty;
     final w = compact ? 108.0 : 132.0;
     const favHint = 'Hold OK on a channel to make it a favourite';
@@ -209,6 +276,9 @@ class _HomeHubState extends State<HomeHub> {
           onSelect: (ch) => _watchChannel(ch, suggested),
           onFocus: (ch) => _spot.value = _Spot.channel(ch),
         ),
+      if (games.isNotEmpty) onNowRow('games', 'Live games', games),
+      if (movies.isNotEmpty) onNowRow('on-movies', 'Movies on now', movies),
+      if (shows.isNotEmpty) onNowRow('on-shows', 'Popular shows on now', shows),
       if (_movies != null && _movies!.popular.isNotEmpty)
         PosterRow(
           key: const ValueKey('movies'),
@@ -582,6 +652,9 @@ class _ChannelRow extends StatefulWidget {
   final String label;
   final String? hint;
   final List<Channel> channels;
+
+  /// What each of [channels] is here for (null: whatever it's showing).
+  final List<OnNowCard>? cards;
   final DateTime now;
   final double width;
   final void Function(Channel) onSelect;
@@ -592,6 +665,7 @@ class _ChannelRow extends StatefulWidget {
     required this.label,
     this.hint,
     required this.channels,
+    this.cards,
     required this.now,
     required this.width,
     required this.onSelect,
@@ -645,11 +719,12 @@ class _ChannelRowState extends State<_ChannelRow> {
               separatorBuilder: (_, __) => const SizedBox(width: 16),
               itemBuilder: (context, i) {
                 final ch = widget.channels[i];
-                final p = app.nowOn(ch, widget.now);
+                final card = widget.cards?[i];
+                final p = card?.airing.programme ?? app.nowOn(ch, widget.now);
                 final playing = app.playback.current?.id == ch.id;
                 return ShowTile(
                   width: w,
-                  title: p?.title ?? ch.name,
+                  title: card?.name ?? p?.title ?? ch.name,
                   sub: p == null ? 'No programme info' : ch.name,
                   channel: ch,
                   programme: p,

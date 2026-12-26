@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:lumen_core/models.dart';
 import 'package:lumen_core/vod.dart';
-import 'package:lumen_server/pictures.dart';
-import 'package:lumen_server/teams.dart';
-import 'package:lumen_server/tmdb.dart';
+import 'package:lumen_core/now/pictures.dart';
+import 'package:lumen_core/now/teams.dart';
+import 'package:lumen_core/now/tmdb.dart';
 import 'package:test/test.dart';
 
 Map<String, dynamic> team(String city, String name, String color) => {
@@ -73,7 +73,7 @@ void main() {
     await dir.delete(recursive: true);
   });
 
-  Pictures make() => Pictures(
+  Pictures make() => Pictures.inFile(
       tmdb: Tmdb('0123456789abcdef0123456789abcdef',
           base: Uri.parse('http://127.0.0.1:${web.port}/3/')),
       teams: Teams({

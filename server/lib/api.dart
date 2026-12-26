@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lumen_core/now/answers.dart';
 import 'package:lumen_core/models.dart';
 import 'package:lumen_core/sources/net.dart';
 import 'package:lumen_core/vod.dart';
@@ -10,11 +11,9 @@ import 'package:shelf_static/shelf_static.dart';
 
 import 'auth.dart';
 import 'catalog.dart';
-import 'pictures.dart';
 import 'prefs.dart';
 import 'services.dart';
 import 'streams.dart';
-import 'teams.dart' show Team;
 import 'vod.dart';
 
 part 'pictures_api.dart';
@@ -216,6 +215,8 @@ class Api {
         return _json({'ok': true});
       case ('GET', 'guide'):
         return _guide(r);
+      case ('GET', 'now'):
+        return _now();
       case ('POST', 'pictures'):
         return _pictures(r);
       case ('GET', 'search'):

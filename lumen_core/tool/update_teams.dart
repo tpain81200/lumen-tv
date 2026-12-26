@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
-import 'package:lumen_server/teams.dart';
+import 'package:lumen_core/now/teams.dart';
 
-/// Makes lib/team_list.dart again from ESPN's public team lists. Run it in
-/// server/ when teams change (promotions, moves): dart run tool/update_teams.dart
+/// Makes lib/now/team_list.dart again from ESPN's public team lists. Run it in
+/// lumen_core/ when teams change (promotions, moves): dart run tool/update_teams.dart
 Future<void> main() async {
   final out = StringBuffer('// Made by tool/update_teams.dart.\n\n'
       "/// Teams by league: name, short names, logo and colour.\nconst teamListJson = r'''\n{");
@@ -23,5 +23,5 @@ Future<void> main() async {
     stdout.writeln('${g.id}: ${teams.length}');
   }
   out.write("\n}\n''';\n");
-  await File('lib/team_list.dart').writeAsString('$out');
+  await File('lib/now/team_list.dart').writeAsString('$out');
 }

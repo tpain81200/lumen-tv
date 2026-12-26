@@ -415,11 +415,23 @@ class DirectVodRepo implements VodRepo {
 
   DirectVodRepo(this.source, this.prefs);
 
+  /// The titles, once they're loaded.
+  core.VodLibrary? loaded;
+  bool get loading => _lib != null && loaded == null;
+
+  /// Told when they are.
+  void Function(core.VodLibrary)? onLoaded;
+
   Future<core.VodLibrary> get _library => _lib ??= source.loadVod()
-    ..catchError((Object _) {
+    ..then((l) {
+      loaded = l;
+      onLoaded?.call(l);
+    }, onError: (Object _) {
       _lib = null;
-      return core.VodLibrary.empty();
     });
+
+  /// Loads the titles if they aren't yet.
+  void load() => _library.ignore();
 
   static const _key = 'directVodProgress';
 

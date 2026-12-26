@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
-import 'package:lumen_core/vod.dart';
-
-import 'catalog.dart' show log;
+import '../log.dart';
+import '../vod.dart';
 import 'teams.dart';
 import 'tmdb.dart';
 
@@ -27,7 +27,11 @@ class ShowPicture {
 class Pictures {
   final Tmdb? tmdb;
   final Teams teams;
-  final File cache;
+
+  /// Where TMDB's answers are kept between runs, at most [keep] of them.
+  final Future<String?> Function() read;
+  final Future<void> Function(String) write;
+  final int keep;
 
   /// TMDB's answers by title ('' = it has none), and when they were given.
   final Map<String, (String, DateTime)> _known = {};
@@ -35,11 +39,27 @@ class Pictures {
   Future<void>? _loading;
   Timer? _save;
 
-  Pictures({required this.tmdb, required this.teams, required this.cache});
+  Pictures(
+      {required this.tmdb,
+      required this.teams,
+      required this.read,
+      required this.write,
+      this.keep = 15000});
+
+  /// Kept in [cache].
+  Pictures.inFile({required Tmdb? tmdb, required Teams teams, required File cache})
+      : this(
+            tmdb: tmdb,
+            teams: teams,
+            read: cache.readAsString,
+            write: (s) async {
+              await cache.parent.create(recursive: true);
+              await cache.writeAsString(s);
+            });
 
   Future<void> load() => _loading ??= () async {
         try {
-          final j = jsonDecode(await cache.readAsString()) as Map<String, dynamic>;
+          final j = jsonDecode(await read() ?? '{}') as Map<String, dynamic>;
           j.forEach((k, v) => _known[k] =
               ('${(v as List)[0]}', DateTime.fromMillisecondsSinceEpoch(v[1] as int)));
         } catch (_) {}
@@ -116,12 +136,11 @@ class Pictures {
   Future<void> _write() async {
     _save = null;
     try {
-      if (_known.length > 20000) {
-        final old = _known.keys.take(_known.length - 15000).toList();
+      if (_known.length > keep * 4 ~/ 3) {
+        final old = _known.keys.take(_known.length - keep).toList();
         old.forEach(_known.remove);
       }
-      await cache.parent.create(recursive: true);
-      await cache.writeAsString(jsonEncode({
+      await write(jsonEncode({
         for (final e in _known.entries) e.key: [e.value.$1, e.value.$2.millisecondsSinceEpoch],
       }));
     } catch (e) {
@@ -140,12 +159,11 @@ class Pictures {
       final out = <VodKind, Map<String, (String?, String?)>>{};
       for (final kind in VodKind.values) {
         final m = out[kind] = {};
-        var n = 0;
-        for (final i in lib.items(kind)) {
-          // Tens of thousands of titles: let other requests in between.
-          if (++n % 2000 == 0) await Future<void>.delayed(Duration.zero);
+        final items = lib.items(kind);
+        final keys = await _keysOf([for (final i in items) i.title]);
+        for (final (n, i) in items.indexed) {
           if (i.poster == null && i.backdrop == null) continue;
-          final k = pictureKey(i.title);
+          final k = keys[n];
           final had = m[k];
           if (had == null || had.$1 == null && i.backdrop != null) m[k] = (i.backdrop, i.poster);
         }
@@ -154,6 +172,10 @@ class Pictures {
     }();
   }
 }
+
+/// Tens of thousands of titles: worked out in the background.
+Future<List<String>> _keysOf(List<String> titles) =>
+    Isolate.run(() => [for (final t in titles) pictureKey(t)]);
 
 /// A title as compared: no case, accents, punctuation, brackets or "The".
 String pictureKey(String s) => teamText(s

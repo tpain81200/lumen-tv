@@ -5,10 +5,14 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:lumen_core/models.dart';
+import 'package:lumen_core/now/games.dart';
+import 'package:lumen_core/now/guide.dart';
+import 'package:lumen_core/now/on_now.dart';
+import 'package:lumen_core/now/teams.dart';
+import 'package:lumen_core/vod.dart';
 import 'package:lumen_core/search.dart';
 import 'package:lumen_core/sources/net.dart';
 import 'package:lumen_core/sources/source.dart';
-import 'package:lumen_core/sources/xmltv.dart';
 import 'package:lumen_core/sources/xtream.dart';
 
 import 'config.dart';
@@ -153,7 +157,11 @@ class Catalog {
     guideLoading = true;
     guideError = null;
     try {
-      _guide = await loadXmltv(url, ids).timeout(const Duration(minutes: 10));
+      final (guide, first) =
+          await loadGuideAndGames(url, ids).timeout(const Duration(minutes: 10));
+      games.remember(first, DateTime.now());
+      _guide = guide;
+      _onNow = null;
       _guideFails = 0;
       log('guide loaded: ${_guide.length} channels with programmes');
     } catch (e) {
@@ -188,6 +196,31 @@ class Catalog {
       _short[c.id] = _Cached(DateTime.now(), const []);
       return const [];
     }
+  }
+
+  static final teams = Teams();
+  final LiveGames games = LiveGames(teams);
+  final OnNow _picker = OnNow();
+  (DateTime, bool, OnNowRows)? _onNow;
+
+  /// Games, films and shows on now, most popular first (worked out once a
+  /// minute). [vod] tells how popular films and shows are.
+  OnNowRows onNow(VodLibrary? vod) {
+    final now = DateTime.now();
+    final had = _onNow;
+    if (had != null && had.$2 == (vod != null) && now.difference(had.$1).inSeconds < 60) {
+      return had.$3;
+    }
+    final on = [
+      for (final c in library?.channels ?? const <Channel>[])
+        if (c.epgId != null)
+          if (_guide[c.epgId!.toLowerCase()]?.where((p) => p.isLiveAt(now)).firstOrNull
+              case final p?)
+            (c, p),
+    ];
+    final rows = _picker.pick(on, games, vod);
+    _onNow = (now, vod != null, rows);
+    return rows;
   }
 
   List<ChannelHit> searchChannelsFor(String q) => searchChannels(q, _index);
