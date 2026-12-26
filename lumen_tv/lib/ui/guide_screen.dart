@@ -8,7 +8,9 @@ import 'package:go_router/go_router.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import '../my_tv.dart';
 import '../playback.dart';
+import 'programme_sheet.dart';
 import 'shell.dart';
 import 'tv_widgets.dart';
 
@@ -18,7 +20,9 @@ const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 /// and the guide grid below.
 ///
 /// Up/Down: channel. Left/Right: previous/next programme.
-/// OK: tune the preview to that channel; OK again on the playing channel: full screen.
+/// OK: tune the preview to that channel; OK again on the playing channel: full
+/// screen. On a later show, or holding OK: about the show, reminders, following.
+/// Up from the first channel: the row of groups and topics.
 /// CH+/CH- or Page Up/Down: a screen of channels. Home/Info: back to now.
 /// Back: what's playing, full screen. Hold Back: the tabs.
 ///
@@ -57,6 +61,7 @@ class _GuideScreenState extends State<GuideScreen> {
   late DateTime _viewStart = _floor30(_now);
   final _scroll = ScrollController();
   final _gridFocus = FocusNode(debugLabel: 'guide-grid');
+  final _selectedChip = FocusNode(debugLabel: 'guide-chip');
   bool _active = false; // this page is the one on screen
   final Set<String> _requested = {};
   late final Timer _tick;
@@ -88,6 +93,8 @@ class _GuideScreenState extends State<GuideScreen> {
   void dispose() {
     _playback?.removeListener(_onPlayback); // no context lookups while disposing
     _tick.cancel();
+    _okHold?.cancel();
+    _selectedChip.dispose();
     _scroll.dispose();
     _gridFocus.dispose();
     super.dispose();
@@ -200,11 +207,27 @@ class _GuideScreenState extends State<GuideScreen> {
       ? math.max(1, (_scroll.position.viewportDimension / _rowH).floor() - 1)
       : 8;
 
-  /// OK on a row: tune the preview; OK on the channel already playing: full screen.
+  Timer? _okHold;
+  bool _okDown = false;
+
+  /// About the selected show. False if the guide has nothing there.
+  bool _about() {
+    final list = _channels;
+    if (list.isEmpty) return false;
+    final p = _at(_progs(list[_row]), _cursor);
+    if (p == null) return false;
+    showProgrammeSheet(context, list[_row], p, list: list);
+    return true;
+  }
+
+  /// OK on a row: tune the preview; OK on the channel already playing: full
+  /// screen. On a later show: about it.
   void _activate() {
     final list = _channels;
     if (list.isEmpty) return;
     final ch = list[_row];
+    final p = _at(_progs(ch), _cursor);
+    if (p != null && p.start.isAfter(DateTime.now()) && _about()) return;
     if (_app.playback.current?.id == ch.id) {
       _fullscreen();
     } else {
@@ -327,7 +350,13 @@ class _GuideScreenState extends State<GuideScreen> {
     }
 
     // Up from the first channel: on to the buttons above, then the tabs.
-    if (k == LogicalKeyboardKey.arrowUp && _row == 0) return KeyEventResult.ignored;
+    if (k == LogicalKeyboardKey.arrowUp && _row == 0) {
+      if (e is KeyDownEvent && _selectedChip.context != null) {
+        _selectedChip.requestFocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     if (k == LogicalKeyboardKey.arrowUp) {
       run(() => _moveRow(-1));
     } else if (k == LogicalKeyboardKey.arrowDown) {
@@ -344,7 +373,18 @@ class _GuideScreenState extends State<GuideScreen> {
       run(_backToNow);
     } else if (isOkKey(k)) {
       // Act on key-up so the next screen doesn't receive the release.
-      if (e is KeyUpEvent) _activate();
+      // Held: about the show.
+      if (e is KeyDownEvent) {
+        _okDown = true;
+        _okHold?.cancel();
+        _okHold = Timer(const Duration(milliseconds: 550), () {
+          if (mounted && _okDown && _about()) _okDown = false;
+        });
+      } else if (e is KeyUpEvent) {
+        _okHold?.cancel();
+        if (_okDown) _activate();
+        _okDown = false;
+      }
     } else if (k == LogicalKeyboardKey.contextMenu) {
       if (e is KeyDownEvent) _openMenu();
     } else {
@@ -416,6 +456,8 @@ class _GuideScreenState extends State<GuideScreen> {
             ]),
           ),
           const SizedBox(height: 6),
+          _chips(app),
+          const SizedBox(height: 6),
           Expanded(child: _gridArea(app, list)),
         ]);
       } else {
@@ -443,13 +485,57 @@ class _GuideScreenState extends State<GuideScreen> {
               ]),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          _chips(app),
+          const SizedBox(height: 10),
           Expanded(child: _gridArea(app, list)),
         ]);
       }
     }
 
     return body;
+  }
+
+  /// Everything, your lists, topics, the chosen group and pinned ones.
+  Widget _chips(AppState app) {
+    final sel = app.selectedCategory;
+    final ids = <String, String>{
+      AppState.allId: 'All',
+      if (app.channelsFor(AppState.favId).isNotEmpty) AppState.favId: 'Favourites',
+      if (app.channelsFor(AppState.recentId).isNotEmpty) AppState.recentId: 'Recent',
+      for (final t in Topic.values)
+        if (app.topics[t] != null) t.id: t.name_,
+      if (!AppState.isBuiltIn(sel)) sel: app.categoryName(sel),
+      for (final p in app.favCategories.take(6))
+        if (app.channelsFor(p).isNotEmpty) p: app.categoryName(p),
+    };
+    final shown = ids.containsKey(sel) ? sel : AppState.allId;
+    Widget chip(String label, bool on, VoidCallback onTap, {IconData? icon, FocusNode? node}) =>
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: _FocusChip(label: label, icon: icon, selected: on, node: node, onSelect: onTap),
+        );
+    return SizedBox(
+      height: 36,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (_, e) {
+          if (e.logicalKey != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
+          if (e is KeyDownEvent) _gridFocus.requestFocus();
+          return KeyEventResult.handled;
+        },
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          for (final e in ids.entries)
+            chip(e.value, e.key == shown, () {
+              app.selectCategory(e.key);
+              _gridFocus.requestFocus();
+            }, node: e.key == shown ? _selectedChip : null),
+          chip('All groups', false, () => ShellScope.of(context)?.pickGroup(),
+              icon: Icons.filter_list_rounded),
+        ]),
+      ),
+    );
   }
 
   Widget _gridArea(AppState app, List<Channel> list) {
@@ -588,6 +674,7 @@ class _GuideScreenState extends State<GuideScreen> {
   /// Watch / full screen and favourite buttons for mouse and touch.
   Widget _actions(AppState app, Channel ch, bool playing) {
     final fav = app.favorites.contains(ch.id);
+    final p = _at(_progs(ch), _cursor);
     return Wrap(spacing: 10, runSpacing: 8, children: [
       TvButton(
         label: playing ? 'Full screen' : 'Watch',
@@ -600,6 +687,8 @@ class _GuideScreenState extends State<GuideScreen> {
         icon: fav ? Icons.star : Icons.star_border,
         onPressed: () => app.toggleFavorite(ch),
       ),
+      if (p != null)
+        TvButton(label: 'About this show', icon: Icons.info_outline_rounded, onPressed: _about),
     ]);
   }
 
@@ -663,7 +752,9 @@ class _GuideScreenState extends State<GuideScreen> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: muted, fontSize: 12)),
       ] else
-        Text('${playing ? 'OK: full screen' : 'OK: watch in preview'}   ·   hold Back: tabs',
+        Text(
+            '${p != null && !live ? 'OK: remind me, follow' : playing ? 'OK: full screen  ·  hold OK: about this show' : 'OK: watch in preview  ·  hold OK: about this show'}'
+            '   ·   hold Back: tabs',
             style: const TextStyle(color: muted, fontSize: 13)),
     ]);
   }
@@ -902,6 +993,12 @@ class _GuideScreenState extends State<GuideScreen> {
     ]);
   }
 
+  /// A reminder is set for it, or the show is followed.
+  bool _marked(int row, Programme p) {
+    final list = _channels;
+    return row < list.length && _app.hasReminder(list[row], p) || _app.follows(p.title);
+  }
+
   Widget _block(int row, double left, double width, String title, Programme? p,
       {required bool focused, required bool live}) {
     return Positioned(
@@ -938,7 +1035,7 @@ class _GuideScreenState extends State<GuideScreen> {
                       fontWeight: focused ? FontWeight.w700 : FontWeight.w500,
                       color: focused ? Ui.bg : (live ? Ui.text : const Color(0xFFD5DAE3)))),
               if (p != null && width > 110)
-                Text('${hm(p.start)} – ${hm(p.end)}',
+                Text('${_marked(row, p) ? '● ' : ''}${hm(p.start)} – ${hm(p.end)}',
                     maxLines: 1,
                     overflow: TextOverflow.clip,
                     style: TextStyle(
@@ -949,4 +1046,46 @@ class _GuideScreenState extends State<GuideScreen> {
       ),
     );
   }
+}
+
+/// A group chip the remote can stop on.
+class _FocusChip extends StatefulWidget {
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final FocusNode? node;
+  final VoidCallback onSelect;
+  const _FocusChip(
+      {required this.label, this.icon, required this.selected, this.node, required this.onSelect});
+
+  @override
+  State<_FocusChip> createState() => _FocusChipState();
+}
+
+class _FocusChipState extends State<_FocusChip> {
+  bool _focused = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        focusNode: widget.node,
+        onFocusChange: (f) {
+          setState(() => _focused = f);
+          if (f) Scrollable.ensureVisible(context, alignment: 0.5, duration: Ui.fast);
+        },
+        onKeyEvent: (_, e) {
+          if (!isOkKey(e.logicalKey)) return KeyEventResult.ignored;
+          if (e is KeyDownEvent) _down = true;
+          if (e is KeyUpEvent) {
+            if (_down) widget.onSelect();
+            _down = false;
+          }
+          return KeyEventResult.handled;
+        },
+        child: HoverBuilder(
+          onTap: widget.onSelect,
+          builder: (hover) => GroupChip.chipBody(widget.label, widget.icon,
+              selected: widget.selected, lit: hover, focused: _focused),
+        ),
+      );
 }

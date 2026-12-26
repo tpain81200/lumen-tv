@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../app_state.dart';
 import 'group_picker.dart';
+import 'programme_sheet.dart';
 import 'service_picker.dart';
 import 'sidebar.dart';
 import 'top_bar.dart';
@@ -15,6 +16,7 @@ import 'tv_widgets.dart';
 
 /// Page indexes in the shell (also the order of the routes in router.dart).
 const homePage = 0, guidePage = 1, channelsPage = 2, searchPage = 3, moviesPage = 4, seriesPage = 5;
+const showsPage = 6;
 
 /// What the pages need from the shell around them.
 class ShellScope extends InheritedWidget {
@@ -287,6 +289,11 @@ class _AppShellState extends State<AppShell> {
       builder: (sheet) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const VpnBadge(open: true),
+          ListTile(
+            leading: const Icon(Icons.bookmark_rounded),
+            title: const Text('My Shows'),
+            onTap: () => go(sheet, () => _goPage(showsPage)),
+          ),
           if (app.vod != null)
             ListTile(
               leading: const Icon(Icons.search_rounded),
@@ -350,6 +357,7 @@ class _AppShellState extends State<AppShell> {
             const TopTab(homePage, 'Home'),
             const TopTab(channelsPage, 'Live'),
             const TopTab(guidePage, 'Guide'),
+            const TopTab(showsPage, 'My Shows'),
             if (app.vod != null) ...[
               const TopTab(moviesPage, 'Movies'),
               const TopTab(seriesPage, 'Series'),
@@ -371,7 +379,8 @@ class _AppShellState extends State<AppShell> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _onBack();
       },
-      child: Scaffold(
+      child: ReminderHost(
+          child: Scaffold(
         backgroundColor: background,
         bottomNavigationBar: compact
             ? CompactNav(currentIndex: _index, onPage: _goPage, onMore: _more, vod: app.vod != null)
@@ -380,7 +389,7 @@ class _AppShellState extends State<AppShell> {
           bottom: false,
           child: Padding(padding: screenPadding(context), child: body),
         ),
-      ),
+      )),
     );
   }
 

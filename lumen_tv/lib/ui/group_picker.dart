@@ -70,7 +70,7 @@ class GroupTile extends StatelessWidget {
     final c = category;
     final selected = c.id == app.selectedCategory;
     final pinned = app.isPinned(c.id);
-    final special = c.id == AppState.allId || c.id == AppState.favId;
+    final special = AppState.isBuiltIn(c.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: FocusTile(
@@ -83,6 +83,9 @@ class GroupTile extends StatelessWidget {
         child: Row(children: [
           if (c.id == AppState.favId) ...[
             const Icon(Icons.star, size: 18, color: Colors.amber),
+            const SizedBox(width: 8),
+          ] else if (c.id == AppState.recentId) ...[
+            const Icon(Icons.history_rounded, size: 18, color: muted),
             const SizedBox(width: 8),
           ] else if (pinned) ...[
             const Icon(Icons.push_pin, size: 18, color: accent),

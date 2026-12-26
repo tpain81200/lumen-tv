@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import '../my_tv.dart';
 import '../vod/vod_data.dart';
+import 'programme_sheet.dart';
 import 'shell.dart';
 import 'tv_widgets.dart';
 import 'vod_browse_screen.dart' show openTitle;
@@ -21,8 +23,8 @@ class _Spot {
 }
 
 /// Home: what's on now in the big preview (the channel playing, or a
-/// favourite), then rows: favourite channels with what they're showing,
-/// Continue watching, and popular movies and series. The preview follows
+/// favourite), then rows: favourite channels with what they're showing, the
+/// shows you follow, what's on by topic, and popular movies and series. The preview follows
 /// the remote; Up from the first row returns to Watch.
 class HomeHub extends StatefulWidget {
   const HomeHub({super.key});
@@ -168,6 +170,16 @@ class _HomeHubState extends State<HomeHub> {
     final favs = _favourites(app);
     final featured0 = _featured(app);
     _askGuide(app, [if (featured0 != null) featured0, ...favs]);
+    // What's on by topic: only channels the guide knows about.
+    final onNow = <Topic, List<Channel>>{};
+    for (final t in Topic.values) {
+      final l = app.topics[t] ?? const <Channel>[];
+      final some = l.where((c) => c.epgId != null).take(24).toList();
+      _askGuide(app, some);
+      final live = some.where((c) => app.nowOn(c, _now) != null).toList();
+      if (live.length >= 3) onNow[t] = live;
+    }
+    final mine = app.upcoming.take(12).toList();
     final hasFavs = app.channelsFor(AppState.favId).isNotEmpty;
     final w = compact ? 108.0 : 132.0;
     final rows = <Widget>[
@@ -180,6 +192,30 @@ class _HomeHubState extends State<HomeHub> {
         onSelect: (ch) => _watchChannel(ch, favs),
         onFocus: (ch) => _spot.value = _Spot.channel(ch),
       ),
+      if (mine.isNotEmpty)
+        _ChannelRow(
+          key: const ValueKey('shows'),
+          label: 'Your shows',
+          channels: [for (final a in mine) a.channel],
+          airings: mine,
+          now: _now,
+          width: compact ? 200 : 236,
+          onSelect: (_) {},
+          onSelectAiring: (a) => a.programme.isLiveAt(_now)
+              ? watchChannel(context, a.channel)
+              : showProgrammeSheet(context, a.channel, a.programme),
+          onFocus: (ch) => _spot.value = _Spot.channel(ch),
+        ),
+      for (final t in onNow.keys)
+        _ChannelRow(
+          key: ValueKey(t),
+          label: t.onNow,
+          channels: onNow[t]!,
+          now: _now,
+          width: compact ? 200 : 236,
+          onSelect: (ch) => _watchChannel(ch, app.channelsFor(t.id)),
+          onFocus: (ch) => _spot.value = _Spot.channel(ch),
+        ),
       if (_movies != null && _movies!.popular.isNotEmpty)
         PosterRow(
           key: const ValueKey('movies'),
@@ -531,7 +567,15 @@ class _ChannelRow extends StatefulWidget {
   final void Function(Channel) onSelect;
   final void Function(Channel) onFocus;
 
+  /// Showings of followed shows instead of what's on now (one per channel in
+  /// [channels]).
+  final List<Airing>? airings;
+  final void Function(Airing)? onSelectAiring;
+
   const _ChannelRow({
+    super.key,
+    this.airings,
+    this.onSelectAiring,
     required this.label,
     this.hint,
     required this.channels,
@@ -588,13 +632,14 @@ class _ChannelRowState extends State<_ChannelRow> {
               separatorBuilder: (_, __) => const SizedBox(width: 16),
               itemBuilder: (context, i) {
                 final ch = widget.channels[i];
-                final p = app.nowOn(ch, widget.now);
+                final a = widget.airings?[i];
+                final p = a?.programme ?? app.nowOn(ch, widget.now);
                 final playing = app.playback.current?.id == ch.id;
                 return LiftCard(
                   width: w,
                   height: h,
                   lift: 1.06,
-                  onSelect: () => widget.onSelect(ch),
+                  onSelect: () => a == null ? widget.onSelect(ch) : widget.onSelectAiring?.call(a),
                   onLongSelect: () => app.toggleFavorite(ch),
                   onFocusChange: (f) {
                     if (!f) return;
@@ -627,7 +672,13 @@ class _ChannelRowState extends State<_ChannelRow> {
                               color: p == null ? Ui.faint : Ui.text)),
                       if (p != null) ...[
                         const SizedBox(height: 8),
-                        ProgressLine(p.progressAt(widget.now), height: 3),
+                        if (p.isLiveAt(widget.now))
+                          ProgressLine(p.progressAt(widget.now), height: 3)
+                        else
+                          Text(whenLabel(p, widget.now),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Ui.caption.copyWith(color: accent)),
                       ],
                     ]),
                   ),

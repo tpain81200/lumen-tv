@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// Favourite channels and pinned groups, shared by every device that signs in.
+/// Favourite channels, pinned groups, followed shows and reminders, shared by every device that signs in.
 /// Stored as JSON in the data folder; written atomically (temp file + rename).
 /// Changes are applied as add/remove operations so two devices editing at the
 /// same time don't overwrite each other. Lists keep their order: new items go
@@ -9,7 +9,7 @@ import 'dart:io';
 class PrefsStore {
   static const maxItems = 5000;
   static final _idRe = RegExp(r'^[A-Za-z0-9_.:\-]{1,200}$');
-  static const kinds = {'favorites', 'pinnedGroups'};
+  static const kinds = {'favorites', 'pinnedGroups', 'shows', 'reminders'};
 
   final File file;
   final Map<String, Set<String>> _sets = {for (final k in kinds) k: <String>{}};

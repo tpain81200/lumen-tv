@@ -477,3 +477,45 @@ class AppLogo extends StatelessWidget {
         semanticLabel: 'Lumen TV',
       );
 }
+
+/// A small pill for choosing a list, for mouse and touch (whoever shows it
+/// handles the remote).
+class GroupChip extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final VoidCallback onTap;
+  const GroupChip(
+      {super.key, required this.label, this.icon, this.selected = false, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => HoverBuilder(
+        onTap: onTap,
+        builder: (hover) => chipBody(label, icon, selected: selected, lit: hover),
+      );
+
+  static Widget chipBody(String label, IconData? icon,
+      {bool selected = false, bool lit = false, bool focused = false}) {
+    final fg = focused ? Ui.bg : (selected ? Ui.accentBright : Ui.text);
+    return AnimatedContainer(
+      duration: Ui.fast,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: focused
+            ? Ui.text
+            : selected
+                ? Ui.accentWash
+                : lit
+                    ? const Color(0x24FFFFFF)
+                    : const Color(0x12FFFFFF),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: selected && !focused ? Ui.accent : Colors.transparent),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(icon, size: 17, color: fg), const SizedBox(width: 6)],
+        Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: fg)),
+      ]),
+    );
+  }
+}

@@ -10,10 +10,15 @@ import '../search.dart';
 import '../vod/vod_data.dart';
 import 'vod_browse_screen.dart' show openTitle;
 import 'vod_widgets.dart';
+import '../my_tv.dart';
+import 'live_show.dart';
+import 'programme_sheet.dart';
 import 'tv_widgets.dart';
 
-/// Search channels (name, number, group) and programmes in the guide.
-/// OK watches; holding OK on a channel favourites it. Escape goes to the guide.
+/// Search channels (name, number, group), and shows and films. A show is one
+/// result however it can be watched: its page has the channels it's on and,
+/// if it's on demand, the seasons. OK on a channel watches; holding OK
+/// favourites it. Escape goes to the guide.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -113,16 +118,6 @@ class _SearchScreenState extends State<SearchScreen> {
     context.push('/watch');
   }
 
-  String _when(Programme p, DateTime now) {
-    if (p.isLiveAt(now)) return 'Now · until ${hm(p.end)}';
-    final today = DateTime(now.year, now.month, now.day);
-    final d = DateTime(p.start.year, p.start.month, p.start.day);
-    final day = d == today
-        ? 'Today'
-        : (d.difference(today).inDays == 1 ? 'Tomorrow' : '${p.start.day}/${p.start.month}');
-    return '$day ${hm(p.start)} – ${hm(p.end)}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
@@ -157,60 +152,127 @@ class _SearchScreenState extends State<SearchScreen> {
                               'or a programme title. Small typos are fine.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: muted, fontSize: 17)))
-              : isCompact(context)
-                  // Phones: one list, channels first.
-                  ? ListView(children: [
-                      _heading('Channels', _channels.length),
-                      if (_channels.isEmpty) _empty('No matching channels'),
-                      for (final c in _channels.take(30)) _channelTile(app, c),
-                      const SizedBox(height: 12),
-                      _heading('Programmes', _programmes.length),
-                      if (_programmes.isEmpty)
-                        _empty(
-                            app.guideLoading ? 'Guide still loading…' : 'No matching programmes'),
-                      for (final h in _programmes) _programmeTile(h, now),
-                      if (app.vod != null) ...[
-                        const SizedBox(height: 12),
-                        _heading('Movies & series', _titles.length),
-                        if (_titles.isEmpty) _empty('No matching movies or series'),
-                        for (final t in _titles) _titleTile(t),
-                      ],
-                    ])
-                  : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Expanded(
-                        child: FocusTraversalGroup(
-                          child: _section('Channels', _channels.length, [
-                            for (final c in _channels) _channelTile(app, c),
-                          ]),
-                        ),
-                      ),
-                      const SizedBox(width: 24),
-                      Expanded(
-                        child: FocusTraversalGroup(
-                          child: _section(
-                              'Programmes',
-                              _programmes.length,
-                              [
-                                for (final h in _programmes) _programmeTile(h, now),
-                              ],
-                              empty: app.guideLoading
-                                  ? 'Guide still loading…'
-                                  : 'No matching programmes'),
-                        ),
-                      ),
-                      if (app.vod != null) ...[
-                        const SizedBox(width: 24),
-                        Expanded(
-                          child: FocusTraversalGroup(
-                            child: _section('Movies & series', _titles.length,
-                                [for (final t in _titles) _titleTile(t)],
-                                empty: 'No matching movies or series'),
-                          ),
-                        ),
-                      ],
-                    ]),
+              : _results(app, now),
         ),
       ]),
+    );
+  }
+
+  Widget _results(AppState app, DateTime now) {
+    final shows = mergeShows(
+        _query, [for (final h in _programmes) Airing(h.channel, h.programme)], _titles, now);
+    final showTiles = [for (final h in shows.take(60)) _showTile(h, now)];
+    final label = app.vod != null ? 'Shows & movies' : 'Shows';
+    final none = app.guideLoading ? 'Guide still loading…' : 'No matching shows';
+    if (isCompact(context)) {
+      final channels = [
+        _heading('Channels', _channels.length),
+        if (_channels.isEmpty) _empty('No matching channels'),
+        for (final c in _channels.take(30)) _channelTile(app, c),
+        const SizedBox(height: 12),
+      ];
+      // Whichever was typed goes first.
+      final q = showKey(_query);
+      final channelFirst = _channels.isNotEmpty &&
+          coreName(_channels.first.name).startsWith(q) &&
+          !(shows.isNotEmpty && showKey(shows.first.title).startsWith(q));
+      return ListView(children: [
+        if (channelFirst) ...channels,
+        _heading(label, shows.length),
+        if (shows.isEmpty) _empty(none),
+        ...showTiles,
+        const SizedBox(height: 12),
+        if (!channelFirst) ...channels,
+      ]);
+    }
+    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(
+        flex: 3,
+        child: FocusTraversalGroup(child: _section(label, shows.length, showTiles, empty: none)),
+      ),
+      const SizedBox(width: 28),
+      Expanded(
+        flex: 2,
+        child: FocusTraversalGroup(
+          child: _section('Channels', _channels.length, [
+            for (final c in _channels) _channelTile(app, c),
+          ]),
+        ),
+      ),
+    ]);
+  }
+
+  /// "On now on 3 channels · Series · 1989".
+  Widget _showTile(ShowHit h, DateTime now) {
+    final t = h.vod;
+    final on =
+        h.airings.where((a) => a.programme.isLiveAt(now)).map((a) => a.channel).toSet().toList();
+    final next = h.airings.where((a) => a.programme.start.isAfter(now)).fold<Airing?>(
+        null, (m, a) => m == null || a.programme.start.isBefore(m.programme.start) ? a : m);
+    final tv = on.length == 1
+        ? 'On now on ${on.first.name}'
+        : on.length > 1
+            ? 'On now on ${on.length} channels'
+            : next != null
+                ? '${whenLabel(next.programme, now).split(' – ').first} on ${next.channel.name}'
+                : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: FocusTile(
+        onSelect: () => t != null ? openTitle(context, t) : openLiveShow(context, h.title),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox(
+              width: 44,
+              height: 66,
+              child: t != null
+                  ? Artwork(t.poster, cacheWidth: 100, fallback: const ColoredBox(color: Ui.raised))
+                  : ColoredBox(
+                      color: Ui.raised,
+                      child: Center(
+                          child: ChannelLogo((on.firstOrNull ?? next?.channel)?.logo, size: 38))),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(h.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Ui.label.copyWith(fontSize: 17)),
+              const SizedBox(height: 3),
+              if (tv != null)
+                Text(tv,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Ui.caption.copyWith(color: on.isEmpty ? Ui.dim : accent)),
+              if (t != null)
+                Text(
+                    [
+                      t.isSeries ? 'Series' : 'Movie',
+                      if (t.year != null) t.year!,
+                      'On demand',
+                    ].join('  ·  '),
+                    style: Ui.caption),
+            ]),
+          ),
+          if (on.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: Ui.live, borderRadius: BorderRadius.circular(5)),
+              child:
+                  const Text('LIVE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+            ),
+          if (t?.rating != null) ...[
+            const SizedBox(width: 12),
+            const Icon(Icons.star_rounded, size: 16, color: Ui.star),
+            const SizedBox(width: 3),
+            Text(t!.rating!.toStringAsFixed(1), style: Ui.caption.copyWith(color: Ui.dim)),
+          ],
+        ]),
+      ),
     );
   }
 
@@ -221,42 +283,6 @@ class _SearchScreenState extends State<SearchScreen> {
           const SizedBox(width: 8),
           Text('$count', style: Ui.caption),
         ]),
-      );
-
-  Widget _titleTile(VodTitle t) => Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: FocusTile(
-          onSelect: () => openTitle(context, t),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Row(children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: SizedBox(
-                width: 36,
-                height: 54,
-                child:
-                    Artwork(t.poster, cacheWidth: 80, fallback: const ColoredBox(color: Ui.raised)),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(t.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 16)),
-                const SizedBox(height: 2),
-                Text([t.isSeries ? 'Series' : 'Movie', if (t.year != null) t.year!].join('  ·  '),
-                    style: Ui.caption),
-              ]),
-            ),
-            if (t.rating != null) ...[
-              const Icon(Icons.star_rounded, size: 16, color: Ui.star),
-              const SizedBox(width: 3),
-              Text(t.rating!.toStringAsFixed(1), style: Ui.caption.copyWith(color: Ui.dim)),
-            ],
-          ]),
-        ),
       );
 
   Widget _empty(String text) => Padding(
@@ -305,40 +331,6 @@ class _SearchScreenState extends State<SearchScreen> {
             ]),
           ),
           if (fav) const Icon(Icons.star, size: 18, color: Colors.amber),
-        ]),
-      ),
-    );
-  }
-
-  Widget _programmeTile(ProgrammeHit h, DateTime now) {
-    final live = h.programme.isLiveAt(now);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: FocusTile(
-        onSelect: () => _watch(h.channel),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(children: [
-          ChannelLogo(h.channel.logo, size: 38),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(h.programme.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16)),
-              Text('${_when(h.programme, now)}  ·  ${h.channel.name}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: live ? accent : muted, fontSize: 13)),
-            ]),
-          ),
-          if (live)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(color: Ui.live, borderRadius: BorderRadius.circular(5)),
-              child:
-                  const Text('LIVE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-            ),
         ]),
       ),
     );

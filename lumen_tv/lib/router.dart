@@ -5,19 +5,22 @@ import 'app_state.dart';
 import 'ui/guide_screen.dart';
 import 'ui/home_hub.dart';
 import 'ui/home_screen.dart';
+import 'my_tv.dart' show unpackTitle;
+import 'ui/live_show.dart';
 import 'ui/login_screen.dart';
 import 'ui/player_screen.dart';
 import 'ui/search_screen.dart';
 import 'ui/shell.dart';
+import 'ui/shows_screen.dart';
 import 'ui/vod_browse_screen.dart';
 import 'ui/vod_details_screen.dart';
 import 'ui/vod_player_screen.dart';
 import 'vod/vod_data.dart';
 
-/// Page addresses: / (home), /guide, /channels, /search, /movies, /series,
+/// Page addresses: / (home), /guide, /channels, /search, /movies, /series, /shows,
 /// /watch (full-screen live player), /movie/<id> and /show/<id> (a title's
 /// page), /browse/<kind>/<group> (a whole group), /play (movie player), and
-/// /login. Back/forward and reload work like any website.
+/// /tv/<name> (a show that's only on live TV), /login. Back/forward and reload work like any website.
 GoRouter buildRouter(AppState app) => GoRouter(
       initialLocation: '/',
       refreshListenable: app.routeState,
@@ -53,6 +56,11 @@ GoRouter buildRouter(AppState app) => GoRouter(
           pageBuilder: (c, s) => _fade(VodDetailsScreen(
               key: ValueKey('s${s.pathParameters['id']}'),
               title: _title(s.extra, VodKind.series, s.pathParameters['id']!))),
+        ),
+        GoRoute(
+          path: '/tv/:name',
+          pageBuilder: (c, s) =>
+              _fade(LiveShowScreen(title: unpackTitle(s.pathParameters['name']!) ?? '')),
         ),
         GoRoute(
           path: '/browse/:kind/:group',
@@ -107,6 +115,11 @@ GoRouter buildRouter(AppState app) => GoRouter(
                   path: '/series',
                   pageBuilder: (c, s) =>
                       const NoTransitionPage(child: VodBrowseScreen(kind: VodKind.series))),
+            ]),
+            StatefulShellBranch(routes: [
+              GoRoute(
+                  path: '/shows',
+                  pageBuilder: (c, s) => const NoTransitionPage(child: ShowsScreen())),
             ]),
           ],
         ),

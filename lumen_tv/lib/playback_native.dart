@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'live_window.dart';
 import 'models.dart';
 import 'server_api.dart';
 import 'sources/net.dart' show userAgent;
@@ -79,6 +80,126 @@ class Playback extends ChangeNotifier {
 
   void resume() {}
 
+  // ------------------------------------------------- pause, rewind, go live
+  //
+  // The server keeps the last minutes of the channel. Going back opens its
+  // playlist again at an earlier segment; how far behind live the picture is
+  // follows from the time that passes against how much has been played.
+
+  /// Paused by the viewer.
+  bool paused = false;
+  bool _diedPaused = false;
+  String? _url; // the channel's playlist at the server
+  LiveWindow _window = const LiveWindow([]);
+  Duration _openedBehind = Duration.zero;
+  Duration _lastPos = Duration.zero;
+  Duration _played = Duration.zero;
+  final Stopwatch _sinceOpen = Stopwatch();
+  Timer? _keepTimer;
+
+  /// How far back it is possible to go (none when signed in to a provider).
+  Duration get rewindable => _window.depth;
+
+  Duration get behind {
+    if (current == null) return Duration.zero;
+    final b = _openedBehind + _sinceOpen.elapsed - _played;
+    return b.isNegative ? Duration.zero : b;
+  }
+
+  bool get atLive => !paused && behind < LiveWindow.liveSlack;
+
+  void _onPosition(Duration p) {
+    if (lent || current == null) return;
+    final step = p - _lastPos;
+    _lastPos = p;
+    // Jumps in the provider's own clock don't count as watching.
+    if (step > Duration.zero && step < const Duration(seconds: 5)) _played += step;
+  }
+
+  void _opened(Duration behind) {
+    paused = false;
+    _diedPaused = false;
+    _openedBehind = behind;
+    _played = _lastPos = Duration.zero;
+    _sinceOpen
+      ..reset()
+      ..start();
+    _keepTimer ??= Timer.periodic(const Duration(seconds: 8), (_) {
+      if (current == null || lent) return;
+      // A paused player stops asking for more, and the server would think
+      // this device had left.
+      if (paused || !atLive) unawaited(refreshWindow());
+    });
+  }
+
+  /// Asks the server how far back it goes; also tells it someone's watching.
+  Future<void> refreshWindow() async {
+    final u = _url;
+    if (u == null || direct || current == null) return;
+    try {
+      final r = await http
+          .get(Uri.parse(u), headers: ServerApi.headers)
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200 || u != _url) return;
+      _window = LiveWindow.parse(r.body);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void togglePause() {
+    if (current == null || lent || _startingId != null) return;
+    if (!paused) {
+      paused = true;
+      unawaited(player.pause());
+      unawaited(refreshWindow());
+      notifyListeners();
+      return;
+    }
+    if (_diedPaused || direct && behind > const Duration(seconds: 90)) {
+      goLive(); // nothing kept to carry on from
+    } else if (_window.trimmed && behind > rewindable) {
+      // Paused for longer than the server keeps: the oldest there is.
+      unawaited(seekBehind(rewindable - const Duration(seconds: 20)));
+    } else {
+      paused = false;
+      unawaited(player.play());
+      notifyListeners();
+    }
+  }
+
+  /// Plays from [to] behind live.
+  Future<void> seekBehind(Duration to) async {
+    final ch = current, u = _url;
+    if (ch == null || u == null || direct || _startingId != null) return;
+    final token = ++_token;
+    buffering = true;
+    notifyListeners();
+    await refreshWindow();
+    if (token != _token) return;
+    final (from, got) = _window.startFor(to < LiveWindow.liveSlack ? Duration.zero : to);
+    await _open(u, from, got);
+    notifyListeners();
+  }
+
+  void goLive() {
+    final ch = current;
+    if (ch == null) return;
+    if (direct || _diedPaused) {
+      unawaited(_watch(ch, ++_token));
+    } else {
+      unawaited(seekBehind(Duration.zero));
+    }
+  }
+
+  /// Opens the channel at segment [from]. mpv goes back to the first segment
+  /// listed when it settles on its tracks, so the server is asked for a list
+  /// that begins there.
+  Future<void> _open(String url, int from, Duration behind) async {
+    await player.open(Media('$url?from=$from', httpHeaders: ServerApi.headers));
+    _opened(behind);
+    if (!subtitlesOn) unawaited(player.setSubtitleTrack(SubtitleTrack.no()));
+  }
+
   /// A movie is using the player (see VodPlayer): live-TV handling is off.
   bool lent = false;
 
@@ -121,6 +242,7 @@ class Playback extends ChangeNotifier {
       buffering = b;
       notifyListeners();
     });
+    player.stream.position.listen(_onPosition);
     player.stream.playing.listen((p) {
       if (p && !lent) {
         _retries = 0;
@@ -164,6 +286,7 @@ class Playback extends ChangeNotifier {
     }
     list = within;
     if (current?.id == ch.id && error == null) {
+      if (paused) togglePause();
       notifyListeners();
       return;
     }
@@ -183,6 +306,9 @@ class Playback extends ChangeNotifier {
     _startingId = null;
     current = null;
     buffering = false;
+    paused = false;
+    _url = null;
+    _window = const LiveWindow([]);
     error = null;
     player.stop();
     unawaited(_leave());
@@ -220,6 +346,10 @@ class Playback extends ChangeNotifier {
   void _streamDied(String message) {
     final c = current;
     if (c == null || _startingId != null) return;
+    if (paused) {
+      _diedPaused = true; // start again when the viewer comes back
+      return;
+    }
     if (_retries++ < 3) {
       _startingId = c.id;
       _watch(c, _token, retry: true);
@@ -247,9 +377,11 @@ class Playback extends ChangeNotifier {
       if (res.statusCode == 200) {
         current = ch;
         error = null;
-        await player.open(
-            Media(ServerApi.url(body['url'] as String).toString(), httpHeaders: ServerApi.headers));
-        if (!subtitlesOn) unawaited(player.setSubtitleTrack(SubtitleTrack.no()));
+        _window = const LiveWindow([]);
+        _url = ServerApi.url(body['url'] as String).toString();
+        await refreshWindow();
+        if (token != _token) return;
+        await _open(_url!, _window.startFor(Duration.zero).$1, Duration.zero);
         notifyListeners();
         return;
       }
@@ -279,6 +411,7 @@ class Playback extends ChangeNotifier {
     try {
       await player.open(Media(ch.url, httpHeaders: const {'User-Agent': userAgent}));
       if (token != _token) return;
+      _opened(Duration.zero);
       if (!subtitlesOn) unawaited(player.setSubtitleTrack(SubtitleTrack.no()));
     } catch (e) {
       if (token != _token) return;

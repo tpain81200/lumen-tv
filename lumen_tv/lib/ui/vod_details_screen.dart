@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../server_api.dart' show NeedsLogin;
 import '../sources/net.dart';
 import '../vod/vod_data.dart';
+import 'live_show.dart';
 import 'tv_widgets.dart';
 import 'vod_widgets.dart';
 
@@ -288,6 +289,7 @@ class _VodDetailsScreenState extends State<VodDetailsScreen> {
         }
       }
     }
+    if (d.seasons.isNotEmpty) buttons.add(FollowButton(d.title.title));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Wrap(spacing: 14, runSpacing: 12, children: buttons),
       if (note != null || progress != null) ...[
@@ -366,6 +368,21 @@ class _VodDetailsScreenState extends State<VodDetailsScreen> {
     );
   }
 
+  /// The channels showing it now and later.
+  Widget _live(VodDetails d, {double top = 0}) => Padding(
+        padding: EdgeInsets.only(top: top),
+        child: Builder(
+          builder: (section) => Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: (f) {
+              if (f) settleRow(section, alignment: 1);
+            },
+            child: LiveAirings(title: d.title.title, movie: d.seasons.isEmpty),
+          ),
+        ),
+      );
+
   Widget _tv(VodDetails d) {
     return ListView(
       controller: _scroll,
@@ -380,8 +397,9 @@ class _VodDetailsScreenState extends State<VodDetailsScreen> {
             child: SizedBox(width: 700, child: _info(d, titleSize: 46)),
           ),
         ),
+        _live(d, top: 36),
         if (d.seasons.isNotEmpty) ...[
-          const SizedBox(height: 36),
+          const SizedBox(height: 28),
           // Entering the seasons or episodes lifts the whole section, episode
           // titles and plots included, to the bottom of the screen; the
           // default only reveals the focused picture and leaves the text off.
@@ -423,6 +441,7 @@ class _VodDetailsScreenState extends State<VodDetailsScreen> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: _info(d, titleSize: 30),
         ),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 0, 12), child: _live(d)),
         if (d.seasons.isNotEmpty) ...[
           Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _seasonPills(d)),
           const SizedBox(height: 8),

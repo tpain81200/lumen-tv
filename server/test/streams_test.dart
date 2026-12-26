@@ -93,10 +93,84 @@ void main() {
     final m2 = StreamManager(
       hlsRoot: root.path,
       start: (c, d) => Process.start('sh', ['-c', 'echo "Server returned 403 Forbidden" >&2; exit 1']),
+      liveRetryDelays: const [Duration(milliseconds: 10)],
     );
     final r = await m2.watch(ch('1'), a);
     expect(r, isA<WatchFailed>());
     expect((r as WatchFailed).message, contains('403'));
+    await m2.shutdown();
+  });
+
+  Future<Process> refuse(String why) =>
+      Process.start('sh', ['-c', 'echo "$why" >&2; exit 1']);
+
+  test('a channel refused while the provider is busy is tried again', () async {
+    var tries = 0;
+    final m2 = StreamManager(
+      hlsRoot: root.path,
+      start: (c, d) => ++tries < 3 ? refuse('Server returned 403 Forbidden (access denied)') : fake(c, d),
+      liveRetryDelays: List.filled(4, const Duration(milliseconds: 10)),
+    );
+    expect(await m2.watch(ch('1'), a), isA<WatchOk>());
+    expect(tries, 3);
+    await m2.shutdown();
+  });
+
+  test('a channel that is simply broken is not tried again', () async {
+    var tries = 0;
+    final m2 = StreamManager(
+      hlsRoot: root.path,
+      start: (c, d) {
+        tries++;
+        return refuse('Server returned 404 Not Found');
+      },
+      liveRetryDelays: const [Duration(milliseconds: 10)],
+    );
+    expect(await m2.watch(ch('1'), a), isA<WatchFailed>());
+    expect(tries, 1);
+    await m2.shutdown();
+  });
+
+  test('choosing another channel does not wait for a refused one', () async {
+    final m2 = StreamManager(
+      hlsRoot: root.path,
+      start: (c, d) => c.id == '1' ? refuse('Server returned 403 Forbidden') : fake(c, d),
+      liveRetryDelays: const [Duration(seconds: 20)],
+    );
+    final clock = Stopwatch()..start();
+    final first = m2.watch(ch('1'), a);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    expect(await m2.watch(ch('2'), a), isA<WatchOk>());
+    expect(await first, isA<WatchFailed>());
+    expect(clock.elapsed, lessThan(const Duration(seconds: 8)));
+    await m2.shutdown();
+  });
+
+  test('live rewind: oldest segments go once over the limit, and leave the playlist', () async {
+    final m2 = StreamManager(hlsRoot: root.path, start: fake, clock: () => t, rewindBytes: 1000);
+    final r = await m2.watch(ch('1'), a) as WatchOk;
+    final dir = m2.sessionDir(r.sessionId)!;
+    String seg(int i) => 'seg_${'$i'.padLeft(6, '0')}.ts';
+    for (var i = 0; i < 20; i++) {
+      await File('${dir.path}/${seg(i)}').writeAsBytes(List.filled(100, 0));
+    }
+    await m2.pace();
+    expect(File('${dir.path}/${seg(9)}').existsSync(), isFalse);
+    expect(File('${dir.path}/${seg(10)}').existsSync(), isTrue);
+    final text = [
+      '#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:4', '#EXT-X-MEDIA-SEQUENCE:0',
+      for (var i = 0; i < 20; i++) ...['#EXTINF:4.000000,', seg(i)],
+      '',
+    ].join('\n');
+    final out = m2.playlistFor(r.sessionId, text);
+    expect(out, startsWith('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:10\n#EXTINF'));
+    expect(out, isNot(contains(seg(9))));
+    expect('#EXTINF'.allMatches(out).length, 10);
+    // An app that wants to start at a certain segment.
+    final from = m2.playlistFor(r.sessionId, text, from: 17);
+    expect(from, contains('#EXT-X-MEDIA-SEQUENCE:17\n#EXTINF:4.000000,\n${seg(17)}'));
+    expect('#EXTINF'.allMatches(from).length, 3);
+    expect(m2.playlistFor(r.sessionId, text, from: 99), text);
     await m2.shutdown();
   });
 }

@@ -157,7 +157,7 @@ class Api {
       case ('GET', 'prefs'):
         return _json(prefs.toJson());
       case ('POST', 'prefs'):
-        // {kind: favorites|pinnedGroups, ids: [...], on: true|false}
+        // {kind: favorites|pinnedGroups|shows|reminders, ids: [...], on: true|false}
         // or {kind: ..., order: [...]} to move items.
         final b = await _body(r, maxBytes: 512 * 1024);
         final order = b['order'];
@@ -347,7 +347,8 @@ class Api {
     final f = File('${dir.path}/${parts[2]}');
     if (!await f.exists()) return Response(410, body: 'segment expired');
     return Response.ok(
-      isPlaylist ? await f.readAsString() : f.openRead(),
+      isPlaylist ? streams.playlistFor(parts[0], await f.readAsString(),
+              from: int.tryParse(r.url.queryParameters['from'] ?? '') ?? 0) : f.openRead(),
       headers: {
         'content-type': isPlaylist ? 'application/vnd.apple.mpegurl' : 'video/mp2t',
         'cache-control': isPlaylist ? 'no-store' : 'private, max-age=60',

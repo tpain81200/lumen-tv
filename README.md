@@ -24,7 +24,19 @@ server" on the sign-in screen). Shared favourites, several services and the webs
 - Favourites (hold OK on a channel) that you can put in any order. In the
   Favourites group, hold OK on a channel, choose **Move**, then press Up/Down
   and OK. With the server, favourites are shared by every device.
-- Pinned groups (hold OK on a group).
+- Pinned groups (hold OK on a group), and topics the app makes itself (Sports,
+  News, Movies, Kids) from every group, with your own region first.
+- Pause, rewind and "Go live" on live TV, as far back as when the channel was
+  started: up to 30 minutes, or 450 MB, whichever comes first (the server
+  keeps it in memory). Needs the server; with a direct Xtream login only
+  short pauses work. Remote: OK pauses, Left/Right skip (hold to go faster).
+- Quick guide over the picture (hold OK, or G on a keyboard): recent channels,
+  favourites, topics and your group, with what's on now and next.
+- My Shows: follow a show to see when it's on in the next 24 hours, and set
+  reminders that pop up on every device that has the app open. In the guide,
+  press OK on a later show, or hold OK on one that's on now.
+- Search lists each show once: its page has the channels showing it now and
+  later, and its seasons if it's on demand.
 - Movies and series (Xtream logins): rows by group with a large preview of
   whatever is selected, a page per title with seasons and episodes, Continue
   watching, and search. With a free TMDB key, Popular and every genre are

@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web/web.dart' as web;
 
+import 'live_window.dart';
 import 'models.dart';
 
 // hls.js is loaded by web/index.html.
@@ -22,6 +23,20 @@ extension type _Hls._(JSObject _) implements JSObject {
   external void recoverMediaError();
   external void destroy();
   external void on(String event, JSFunction callback);
+
+  /// Where playback at the live edge would be, in the video's time.
+  external double? get liveSyncPosition;
+}
+
+extension type _HlsLevel._(JSObject _) implements JSObject {
+  external _HlsDetails get details;
+}
+
+extension type _HlsDetails._(JSObject _) implements JSObject {
+  /// The end of the newest segment, in the video's time, and the length of
+  /// everything in the playlist.
+  external double get edge;
+  external double get totalduration;
 }
 
 extension type _HlsError._(JSObject _) implements JSObject {
@@ -60,6 +75,114 @@ class Playback extends ChangeNotifier {
   /// True when the browser blocked autoplay; the next click/OK starts it.
   bool needsTap = false;
 
+  // ------------------------------------------------- pause, rewind, go live
+
+  /// Paused by the viewer.
+  bool paused = false;
+  bool _diedPaused = false;
+  double? _oldest; // where the server's kept part starts, in the video's time
+  String? _url;
+  Timer? _keepTimer;
+
+  /// Where live is, in the video's time.
+  double? get _live {
+    final r = _video.seekable;
+    final h = _hls;
+    final end = h != null ? _edge : (r.length == 0 ? null : r.end(r.length - 1));
+    final sync = h != null ? h.liveSyncPosition : (end == null ? null : end - 12);
+    final lead = _lead;
+    if (sync == null || end == null || lead == null) return sync;
+    return max(sync, min(lead + _now, end - 4));
+  }
+
+  /// hls.js's own idea of live can be well behind where a channel really
+  /// started playing, so a short rewind would still look live. This keeps the
+  /// furthest ahead it has played, as the video's time less the clock's.
+  double? _lead;
+  double? _edge; // where the newest segment ends
+  static double get _now => DateTime.now().millisecondsSinceEpoch / 1000;
+
+  void _noteLead() {
+    if (_video.paused || _video.readyState < 3) return;
+    final d = _video.currentTime - _now;
+    _lead = max(_lead ?? d, d);
+  }
+
+  double? get _start {
+    if (_hls != null) return _oldest;
+    final r = _video.seekable;
+    return r.length == 0 ? null : r.start(0);
+  }
+
+  static Duration _secs(double s) =>
+      !s.isFinite || s <= 0 ? Duration.zero : Duration(milliseconds: (s * 1000).round());
+
+  /// How far back it is possible to go.
+  Duration get rewindable {
+    final l = _live, s = _start;
+    return current == null || l == null || s == null ? Duration.zero : _secs(l - s);
+  }
+
+  Duration get behind {
+    final l = _live;
+    return current == null || l == null ? Duration.zero : _secs(l - _video.currentTime);
+  }
+
+  bool get atLive => !paused && behind < LiveWindow.liveSlack;
+
+  /// The page's player keeps this up to date by itself.
+  Future<void> refreshWindow() async {}
+
+  void togglePause() {
+    if (current == null || _startingId != null) return;
+    if (needsTap) return resume();
+    if (!paused) {
+      _noteLead();
+      paused = true;
+      _video.pause();
+      // Safari stops asking for more while paused, and the server would
+      // think this device had left.
+      _keepTimer ??= Timer.periodic(const Duration(seconds: 8), (_) {
+        final u = _url;
+        if (!paused || u == null) {
+          _keepTimer?.cancel();
+          _keepTimer = null;
+        } else {
+          unawaited(http.get(Uri.parse(u)).then((_) {}, onError: (_) {}));
+        }
+      });
+      notifyListeners();
+      return;
+    }
+    if (_diedPaused) {
+      unawaited(_watch(current!, ++_token, retry: true));
+      return;
+    }
+    final oldest = _start;
+    if (oldest != null && _video.currentTime < oldest) {
+      // Paused for longer than the server keeps: the oldest there is.
+      unawaited(seekBehind(rewindable - const Duration(seconds: 20)));
+      return;
+    }
+    paused = false;
+    resume();
+    notifyListeners();
+  }
+
+  /// Plays from [to] behind live.
+  Future<void> seekBehind(Duration to) async {
+    _noteLead();
+    final l = _live, s = _start;
+    if (current == null || l == null || s == null) return;
+    final at = l - (to < LiveWindow.liveSlack ? 0 : to.inMilliseconds / 1000);
+    _video.currentTime = max(at, min(l, s + 2));
+    paused = false;
+    resume();
+    notifyListeners();
+  }
+
+  void goLive() => unawaited(seekBehind(Duration.zero));
+
   /// Direct provider sign-in isn't offered on the website; always false.
   bool direct = false;
 
@@ -92,6 +215,7 @@ class Playback extends ChangeNotifier {
         () => _set(() {
               buffering = false;
               needsTap = false;
+              paused = false;
               error = null;
               _retries = 0;
             }));
@@ -128,6 +252,7 @@ class Playback extends ChangeNotifier {
     list = within;
     if (current?.id == ch.id && error == null) {
       if (needsTap) resume();
+      if (paused) togglePause();
       notifyListeners();
       return;
     }
@@ -146,6 +271,7 @@ class Playback extends ChangeNotifier {
     _token++;
     _startingId = null;
     current = null;
+    paused = false;
     buffering = false;
     error = null;
     _stopMedia();
@@ -243,12 +369,16 @@ class Playback extends ChangeNotifier {
 
   void _load(String url, int token) {
     _stopMedia();
+    paused = false;
+    _diedPaused = false;
+    _url = url;
     if (_Hls.isSupported()) {
       final hls = _Hls({
         'liveSyncDurationCount': 3,
         'manifestLoadingMaxRetry': 6,
         'levelLoadingMaxRetry': 6,
         'fragLoadingMaxRetry': 6,
+        'backBufferLength': 60, // rewinding further back fetches it again
       }.jsify());
       hls.on(
           'hlsError',
@@ -256,6 +386,8 @@ class Playback extends ChangeNotifier {
             if (token != _token || !data.fatal) return;
             if (data.type == 'mediaError') {
               hls.recoverMediaError();
+            } else if (paused) {
+              _diedPaused = true; // start again when the viewer comes back
             } else if (_retries++ < 3 && current != null) {
               // The server may have restarted or ended the stream: ask again.
               _watch(current!, token, retry: true);
@@ -265,6 +397,14 @@ class Playback extends ChangeNotifier {
                 error = 'The stream stopped (${data.details ?? data.type}).';
               });
             }
+          }).toJS);
+      hls.on(
+          'hlsLevelUpdated',
+          ((JSString _, _HlsLevel data) {
+            if (token != _token) return;
+            _edge = data.details.edge;
+            _oldest = data.details.edge - data.details.totalduration;
+            _noteLead();
           }).toJS);
       hls.loadSource(url);
       hls.attachMedia(_video);
@@ -283,6 +423,8 @@ class Playback extends ChangeNotifier {
   void _stopMedia() {
     _hls?.destroy();
     _hls = null;
+    _oldest = _edge = _lead = null;
+    _url = null;
     _video.removeAttribute('src');
     _video.load();
   }
@@ -315,7 +457,7 @@ class Playback extends ChangeNotifier {
 
   /// Browsers pause a <video> that is moved in the page; carry on playing.
   void _moveTo(web.HTMLElement host) {
-    final wasPlaying = current != null && error == null && !needsTap;
+    final wasPlaying = current != null && error == null && !needsTap && !paused;
     host.append(_video);
     if (wasPlaying) _playWhenOnPage(host, 0);
   }

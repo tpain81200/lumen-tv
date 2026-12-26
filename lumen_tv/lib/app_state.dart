@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'device.dart';
 import 'models.dart';
+import 'my_tv.dart';
 import 'playback.dart';
 import 'search.dart';
 import 'server_api.dart';
@@ -25,6 +26,7 @@ class _GuideEntry {
 class AppState extends ChangeNotifier {
   static const allId = '__all';
   static const favId = '__fav';
+  static const recentId = '__recent';
 
   late SharedPreferences _prefs;
 
@@ -72,6 +74,10 @@ class AppState extends ChangeNotifier {
     favCategories
       ..clear()
       ..addAll(_prefs.getStringList(_pinKey) ?? const []);
+    _loadShows();
+    _recent
+      ..clear()
+      ..addAll(_prefs.getStringList(_recentKey) ?? const []);
   }
 
   /// The server's last status (VPN, loading, current stream).
@@ -203,12 +209,20 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       _setLibrary(await s.load());
+      _startReminders();
       _loadedService = serviceId;
       _guide.clear();
       _resumeLastChannel();
       unawaited(_loadFullGuide());
       _prefetchGuide();
-      if (!direct) unawaited(_syncSharedPrefs(migrate: true));
+      if (direct) {
+        unawaited(refreshShows());
+      } else {
+        unawaited(_syncSharedPrefs(migrate: true).then((_) {
+          _topics = null; // now that favourites are known
+          return refreshShows();
+        }));
+      }
     } on NeedsLogin {
       signedIn = false;
     } catch (e) {
@@ -232,7 +246,9 @@ class AppState extends ChangeNotifier {
       (map[c.categoryId] ??= []).add(c);
     }
     _byCategory = map;
-    if (selectedCategory != favId && !map.containsKey(selectedCategory)) {
+    _topics = null;
+    _recentShown = recentChannels;
+    if (selectedCategory != favId && channelsFor(selectedCategory).isEmpty) {
       selectedCategory = allId;
     }
   }
@@ -243,16 +259,22 @@ class AppState extends ChangeNotifier {
     return [
       const Category(allId, 'All channels'),
       const Category(favId, 'Favourites'),
+      if (_recentShown.isNotEmpty) const Category(recentId, 'Recently watched'),
+      for (final t in Topic.values)
+        if (topics[t] != null) Category(t.id, t.name_),
       ...cats.where((c) => favCategories.contains(c.id)),
       ...cats.where((c) => !favCategories.contains(c.id)),
     ];
   }
 
+  /// The groups the app makes itself (not from the playlist).
+  static bool isBuiltIn(String categoryId) => categoryId.startsWith('__');
+
   bool isPinned(String categoryId) => favCategories.contains(categoryId);
 
   /// Pins or unpins a real group (not All/Favourites).
   void togglePinnedCategory(String categoryId) {
-    if (categoryId == allId || categoryId == favId) return;
+    if (isBuiltIn(categoryId)) return;
     final on = !favCategories.remove(categoryId);
     if (on) favCategories.add(categoryId);
     _prefs.setStringList(_pinKey, favCategories.toList());
@@ -310,6 +332,7 @@ class AppState extends ChangeNotifier {
           if (!favorites.contains(id)) id,
       ];
     }
+    _applyShows(j);
     if (listEquals(fav, favorites.toList()) && setEquals(pins, favCategories)) return;
     favorites
       ..clear()
@@ -388,11 +411,16 @@ class AppState extends ChangeNotifier {
           if (_byId[id] != null) _byId[id]!
       ];
     }
+    if (categoryId == recentId) return _recentShown;
+    for (final t in Topic.values) {
+      if (categoryId == t.id) return topics[t] ?? const [];
+    }
     return _byCategory[categoryId] ?? const [];
   }
 
   void selectCategory(String id) {
     if (id == selectedCategory) return;
+    if (id == recentId) _recentShown = recentChannels;
     selectedCategory = id;
     _prefs.setString('category', id);
     notifyListeners();
@@ -522,6 +550,9 @@ class AppState extends ChangeNotifier {
     _prefs.setString('category', allId);
     favorites.clear();
     favCategories.clear();
+    shows.clear();
+    _reminders.clear();
+    airings = const {};
     _fullGuide = const {};
     _guide.clear();
     library = null;
@@ -663,6 +694,277 @@ class AppState extends ChangeNotifier {
   void tune(Channel ch, List<Channel> within) {
     playback.play(ch, within);
     _prefs.setString('lastChannel', ch.id);
+    // Flicking past a channel isn't watching it.
+    _recentTimer?.cancel();
+    _recentTimer = Timer(const Duration(seconds: 15), () {
+      if (playback.current?.id == ch.id) _addRecent(ch.id);
+    });
+  }
+
+  // --------------------------------------------------- recently watched, topics
+
+  static const _maxRecent = 20;
+  final List<String> _recent = []; // newest first
+  Timer? _recentTimer;
+
+  /// The list as it was when opened, so rows don't move while it's on screen.
+  List<Channel> _recentShown = const [];
+  String get _recentKey => direct ? 'directRecent' : 'recentChannels';
+
+  /// Channels watched on this device, newest first.
+  List<Channel> get recentChannels => [
+        for (final id in _recent)
+          if (_byId[id] != null) _byId[id]!
+      ];
+
+  void _addRecent(String id) {
+    final first = _recentShown.isEmpty;
+    _recent
+      ..remove(id)
+      ..insert(0, id);
+    if (_recent.length > _maxRecent) _recent.removeLast();
+    _prefs.setStringList(_recentKey, _recent);
+    if (first) {
+      _recentShown = recentChannels;
+      notifyListeners();
+    }
+  }
+
+  /// The channel watched before the one playing.
+  Channel? get lastChannel => recentChannels.where((c) => c.id != playback.current?.id).firstOrNull;
+
+  Map<Topic, List<Channel>>? _topics;
+
+  /// Sports, news... from every group. Worked out once per channel list, so
+  /// the order doesn't change while you're in it.
+  Map<Topic, List<Channel>> get topics {
+    final lib = library;
+    if (lib == null) return const {};
+    return _topics ??=
+        topicsOf(lib, likedChannels: {...favorites, ..._recent}, pinnedGroups: favCategories);
+  }
+
+  // ------------------------------------------------------ My Shows, reminders
+
+  /// Followed shows by name, oldest first; shared by every device, like favourites.
+  final List<String> shows = [];
+  final Map<String, Reminder> _reminders = {};
+  String get _showsKey => direct ? 'directShows' : 'shows';
+  String get _remindersKey => direct ? 'directReminders' : 'reminders';
+
+  /// When followed shows are on (next 24 hours), by show.
+  Map<String, List<Airing>> airings = const {};
+  bool showsLoading = false;
+  DateTime? _showsAt;
+  int _showsToken = 0;
+
+  List<Reminder> get reminders =>
+      _reminders.values.toList()..sort((a, b) => a.start.compareTo(b.start));
+
+  Channel? channelById(String id) => _byId[id];
+
+  bool follows(String title) => shows.any((s) => isShow(s, title));
+
+  /// Every followed show's next showings together, soonest first.
+  List<Airing> get upcoming {
+    final now = DateTime.now();
+    return [
+      for (final l in airings.values)
+        for (final a in l)
+          if (a.programme.end.isAfter(now)) a
+    ]..sort((a, b) => a.programme.start.compareTo(b.programme.start));
+  }
+
+  void toggleShow(String title) {
+    final had = shows.where((s) => isShow(s, title)).toList();
+    if (had.isNotEmpty) {
+      shows.removeWhere(had.contains);
+      airings = {...airings}..removeWhere((k, _) => had.contains(k));
+    } else {
+      // What the server will keep of a very long title.
+      shows.add(unpackTitle(packTitle(title)) ?? title);
+    }
+    _saveShows();
+    notifyListeners();
+    final on = had.isEmpty;
+    if (on) unawaited(refreshShows());
+    if (!direct) {
+      unawaited(_pushShared(
+          'shows',
+          [
+            for (final t in on ? [shows.last] : had) packTitle(t)
+          ],
+          on));
+    }
+  }
+
+  bool hasReminder(Channel c, Programme p) =>
+      _reminders.containsKey(Reminder(p.start, c.id, p.title).id);
+
+  void toggleReminder(Channel c, Programme p) =>
+      _setReminder(Reminder(p.start, c.id, p.title), !hasReminder(c, p));
+
+  void removeReminder(Reminder r) => _setReminder(r, false);
+
+  void _setReminder(Reminder r, bool on) {
+    on ? _reminders[r.id] = r : _reminders.remove(r.id);
+    _saveShows();
+    notifyListeners();
+    if (!direct) unawaited(_pushShared('reminders', [r.id], on));
+  }
+
+  void _saveShows() {
+    _prefs.setStringList(_showsKey, [for (final s in shows) packTitle(s)]);
+    _prefs.setStringList(_remindersKey, _reminders.keys.toList());
+  }
+
+  void _setShows(Iterable<String> packed, Iterable<String> reminderIds) {
+    shows
+      ..clear()
+      ..addAll([for (final p in packed) unpackTitle(p)].nonNulls);
+    _reminders
+      ..clear()
+      ..addEntries([
+        for (final id in reminderIds)
+          if (Reminder.parse(id) case final r?) MapEntry(id, r),
+      ]);
+  }
+
+  void _loadShows() => _setShows(
+      _prefs.getStringList(_showsKey) ?? const [], _prefs.getStringList(_remindersKey) ?? const []);
+
+  /// Shows and reminders from the server (older servers don't have them:
+  /// then they stay on this device).
+  void _applyShows(Map<String, dynamic> j) {
+    final s = j['shows'], r = j['reminders'];
+    if (s is! List || r is! List) return;
+    final packed = [for (final v in s) '$v'], ids = [for (final v in r) '$v'];
+    if (listEquals(packed, [for (final x in shows) packTitle(x)]) &&
+        setEquals(ids.toSet(), _reminders.keys.toSet())) {
+      return;
+    }
+    final more = packed.length > shows.length;
+    _setShows(packed, ids);
+    _saveShows();
+    notifyListeners();
+    if (more) unawaited(refreshShows());
+  }
+
+  /// How likely the viewer wants a channel over others showing the same:
+  /// favourites, then recently watched, then their usual region.
+  int Function(Channel) _channelRank() {
+    final fav = favorites.toSet();
+    final region = <String, int>{};
+    for (final id in [...fav, ..._recent]) {
+      final r = regionOf(categoryName(_byId[id]?.categoryId ?? ''));
+      if (r.isNotEmpty) region[r] = (region[r] ?? 0) + 1;
+    }
+    return (c) =>
+        (fav.contains(c.id) ? 100000 : 0) +
+        (_recent.contains(c.id) ? 50000 : 0) +
+        (region[regionOf(categoryName(c.categoryId))] ?? 0);
+  }
+
+  /// Every channel showing [title] now, best first, then later showings.
+  Future<List<Airing>> airingsOf(String title) async {
+    try {
+      final (_, hits) = await search(title.length > 100 ? title.substring(0, 100) : title);
+      final now = DateTime.now();
+      final rank = _channelRank();
+      final seen = <String>{};
+      final all = [
+        for (final h in hits)
+          if (h.programme.end.isAfter(now) &&
+              isShow(title, h.programme.title) &&
+              seen.add('${h.channel.id} ${h.programme.start.millisecondsSinceEpoch}'))
+            Airing(h.channel, h.programme),
+      ];
+      final ranks = {for (final a in all) a.channel.id: rank(a.channel)};
+      all.sort((a, b) {
+        final la = a.programme.isLiveAt(now), lb = b.programme.isLiveAt(now);
+        if (la != lb) return la ? -1 : 1;
+        final t = la ? 0 : a.programme.start.compareTo(b.programme.start);
+        return t != 0 ? t : ranks[b.channel.id]!.compareTo(ranks[a.channel.id]!);
+      });
+      return all;
+    } on NeedsLogin {
+      signedIn = false;
+      notifyListeners();
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Looks up when followed shows are on.
+  Future<void> refreshShows() async {
+    final token = ++_showsToken;
+    _showsAt = DateTime.now();
+    if (shows.isEmpty) {
+      if (airings.isNotEmpty) {
+        airings = const {};
+        notifyListeners();
+      }
+      return;
+    }
+    showsLoading = true;
+    notifyListeners();
+    final found = <String, List<Airing>>{};
+    final rank = _channelRank();
+    try {
+      for (final show in shows.take(60).toList()) {
+        try {
+          final (_, hits) = await search(show.length > 100 ? show.substring(0, 100) : show);
+          if (token != _showsToken) return;
+          found[show] = pickAirings([
+            for (final h in hits)
+              if (isShow(show, h.programme.title)) Airing(h.channel, h.programme),
+          ], DateTime.now(), rank);
+        } on NeedsLogin {
+          signedIn = false;
+          return;
+        } catch (_) {
+          found[show] = airings[show] ?? const []; // keep what was known
+        }
+      }
+      airings = {
+        for (final s in shows)
+          if (found[s] != null) s: found[s]!
+      };
+    } finally {
+      if (token == _showsToken) {
+        showsLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// A reminder to show now, for the frame around the pages.
+  final ValueNotifier<Reminder?> dueReminder = ValueNotifier(null);
+  final Set<String> _reminded = {};
+  Timer? _reminderTimer;
+
+  void _startReminders() {
+    _reminderTimer ??= Timer.periodic(const Duration(seconds: 10), (_) => checkReminders());
+  }
+
+  void checkReminders() {
+    if (signedIn != true) return;
+    final t = DateTime.now();
+    if (shows.isNotEmpty &&
+        library != null &&
+        t.difference(_showsAt ?? t) > const Duration(minutes: 20)) {
+      unawaited(refreshShows());
+    }
+    for (final r in reminders) {
+      if (r.isOverAt(t)) {
+        removeReminder(r);
+      } else if (r.dueAt(t) && dueReminder.value == null && _byId[r.channelId] != null) {
+        if (!_reminded.add(r.id)) continue;
+        if (playback.current?.id == r.channelId) continue; // already there
+        dueReminder.value = r;
+      }
+    }
   }
 
   /// On startup, start the last-watched channel in the preview window.

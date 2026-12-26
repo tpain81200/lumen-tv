@@ -1,0 +1,235 @@
+import 'dart:convert';
+
+import 'models.dart';
+import 'vod/vod_data.dart' show VodTitle;
+
+/// Topics that gather channels from every group they're in.
+enum Topic {
+  sports('Sports', 'Live sports'),
+  news('News', 'News on now'),
+  movies('Movies', 'Movies on TV now'),
+  kids('Kids', 'Kids & family on now');
+
+  final String name_;
+  final String onNow;
+  const Topic(this.name_, this.onNow);
+
+  String get id => '__$name';
+}
+
+RegExp _words(String s) => RegExp('\\b(?:$s)\\b', caseSensitive: false);
+
+final _groupWords = {
+  Topic.sports: _words(r'sports?|nfl|nba|mlb|nhl|mls|ncaa[a-z]*|soccer|football|futbol|deportes|'
+      r'ufc|mma|boxing|wrestling|wwe|racing|motorsports?|golf|tennis|cricket|rugby|ppv|espn\+?'),
+  Topic.news: _words(r'news|noticias|weather'),
+  Topic.movies: _words(r'movies?|cinema|films?|peliculas'),
+  Topic.kids: _words(r'kids?|children|cartoons?|family|infantil'),
+};
+
+final _channelWords = {
+  Topic.sports: _words(r'sports?|espn[a-z0-9]*|fs[12]|nfl|nba|mlb|nhl|golf channel|tennis channel|'
+      r'(?:sec|acc|big ten|btn) ?network|bein|tnt sports|dazn|tudn'),
+  Topic.news:
+      _words(r'news|cnn|hln|msnbc|cnbc|newsmax|c-?span\d?|weather channel|bloomberg|newsnation'),
+  Topic.movies: _words(r'movies?|hbo\w*|showtime|starz\w*|cinemax|tcm|amc|fxm|epix|mgm\+?|cinema'),
+  Topic.kids:
+      _words(r'disney\w*|nick\w*|cartoon network|boomerang|pbs kids|kids|baby ?tv|universal kids'),
+};
+
+final _divider = RegExp(r'^\s*[#=*\-_|~•▬]{2,}');
+
+/// The region in front of a group's name ("US| SPORTS" -> "us"), or ''.
+String regionOf(String group) =>
+    RegExp(r'^\W*([A-Za-z]{2,4})\s*[|:\-\])•]').firstMatch(group)?.group(1)?.toLowerCase() ?? '';
+
+/// Sorts a library's channels into topics. [liked] (favourite and recently
+/// watched channels, and pinned groups) decides which come first: the same
+/// group, then the same region. A topic that is just one existing group is
+/// left out, since that group already does the job.
+Map<Topic, List<Channel>> topicsOf(Library lib,
+    {Set<String> likedChannels = const {}, Set<String> pinnedGroups = const {}}) {
+  final names = {for (final c in lib.categories) c.id: c.name};
+  final group = <String, int>{for (final g in pinnedGroups) g: 3};
+  for (final c in lib.channels) {
+    if (likedChannels.contains(c.id)) group[c.categoryId] = (group[c.categoryId] ?? 0) + 3;
+  }
+  final region = <String, int>{};
+  group.forEach((g, n) {
+    final r = regionOf(names[g] ?? '');
+    if (r.isNotEmpty) region[r] = (region[r] ?? 0) + n;
+  });
+  int score(Channel c) =>
+      (likedChannels.contains(c.id) ? 1000000 : 0) +
+      (group[c.categoryId] ?? 0) * 1000 +
+      (region[regionOf(names[c.categoryId] ?? '')] ?? 0);
+
+  final topicOfGroup = <String, Topic?>{
+    for (final c in lib.categories)
+      c.id: Topic.values.where((t) => _groupWords[t]!.hasMatch(c.name)).firstOrNull,
+  };
+  final out = <Topic, List<Channel>>{};
+  for (final c in lib.channels) {
+    if (_divider.hasMatch(c.name)) continue; // "##### SPORTS #####" rows
+    final t = topicOfGroup[c.categoryId] ??
+        Topic.values.where((t) => _channelWords[t]!.hasMatch(c.name)).firstOrNull;
+    if (t != null) (out[t] ??= []).add(c);
+  }
+  out.removeWhere((_, l) => l.map((c) => c.categoryId).toSet().length < 2);
+  for (final l in out.values) {
+    final at = {for (var i = 0; i < l.length; i++) l[i].id: (score(l[i]), i)};
+    l.sort((a, b) {
+      final (sa, ia) = at[a.id]!;
+      final (sb, ib) = at[b.id]!;
+      return sa != sb ? sb.compareTo(sa) : ia.compareTo(ib);
+    });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------- shows
+
+/// What makes two listings the same show: the title without "(New)", "LIVE:",
+/// episode numbers, punctuation or capitals.
+String showKey(String title) => title
+    .toLowerCase()
+    .replaceAll(RegExp(r'[ᴬ-ᵡᶦⁿ⁰-⁹ˡʳˢ]+'), ' ') // small raised letters (NEW, LIVE)
+    .replaceAll(RegExp(r'\([^)]*\)|\[[^\]]*\]'), ' ')
+    .replaceAll(RegExp(r'\bs\d{1,3}\s*e\d{1,4}\b.*'), ' ')
+    .replaceAll(RegExp(r'^\s*(?:new|live)\s*:'), ' ')
+    .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+    .trim();
+
+final _match = RegExp(r'(?:^|\s)(?:at|vs?\.?|@)\s', caseSensitive: false);
+
+/// The show a listing belongs to: its title, without the match for sports
+/// ("NFL Football: Bears at Packers" is NFL Football). Other names after a
+/// colon are shows of their own ("Law & Order: SVU").
+String showOf(String title) {
+  final colon = title.indexOf(': ');
+  return colon > 0 && _match.hasMatch(title.substring(colon + 2))
+      ? title.substring(0, colon)
+      : title;
+}
+
+/// Whether a listing called [title] is the show [show].
+bool isShow(String show, String title) {
+  final k = showKey(show);
+  return k.isNotEmpty && (showKey(title) == k || showKey(showOf(title)) == k);
+}
+
+/// One search result: a show or film with the channels it's on, and its
+/// on-demand page if there is one.
+class ShowHit {
+  final String title;
+  final VodTitle? vod;
+  final List<Airing> airings = [];
+  ShowHit(this.title, this.vod);
+
+  Airing? liveAt(DateTime t) => airings.where((a) => a.programme.isLiveAt(t)).firstOrNull;
+}
+
+/// Puts guide matches and on-demand titles together, so each show is listed
+/// once. The show that was typed comes first, then ones starting with it.
+List<ShowHit> mergeShows(
+    String query, List<Airing> programmes, List<VodTitle> titles, DateTime now) {
+  final hits = [for (final t in titles) ShowHit(t.title, t)];
+  final byKey = <String, List<ShowHit>>{};
+  for (final h in hits) {
+    (byKey[showKey(h.title)] ??= []).add(h);
+  }
+  for (final a in programmes) {
+    final name = showOf(a.programme.title);
+    final k = showKey(name);
+    if (k.isEmpty) continue;
+    final same = byKey[k] ??= [];
+    if (same.isEmpty) {
+      final h = ShowHit(name, null);
+      same.add(h);
+      hits.add(h);
+    }
+    // A film and a series can share a name: long showings are the film.
+    final long = a.programme.end.difference(a.programme.start).inMinutes >= 75;
+    (same.where((h) => h.vod?.isSeries == !long).firstOrNull ?? same.first).airings.add(a);
+  }
+  final q = showKey(query);
+  int score(ShowHit h) {
+    final k = showKey(h.title);
+    return (k == q ? 100 : (k.startsWith(q) ? 50 : 0)) +
+        (h.liveAt(now) != null ? 10 : 0) +
+        (h.vod != null ? 5 : 0);
+  }
+
+  final at = {for (final (i, h) in hits.indexed) h: (score(h), i)};
+  return hits
+    ..sort((a, b) {
+      final (sa, ia) = at[a]!;
+      final (sb, ib) = at[b]!;
+      return sa != sb ? sb.compareTo(sa) : ia.compareTo(ib);
+    });
+}
+
+/// Lists on the server hold plain ids, so titles are packed into one.
+String packTitle(String title, {int maxBytes = 140}) {
+  final kept = StringBuffer();
+  var n = 0;
+  for (final r in title.trim().runes) {
+    final ch = String.fromCharCode(r);
+    n += utf8.encode(ch).length;
+    if (n > maxBytes) break;
+    kept.write(ch);
+  }
+  return base64Url.encode(utf8.encode('$kept')).replaceAll('=', '');
+}
+
+String? unpackTitle(String id) {
+  try {
+    return utf8.decode(base64Url.decode(base64Url.normalize(id)));
+  } catch (_) {
+    return null;
+  }
+}
+
+/// One showing of a programme on a channel.
+class Airing {
+  final Channel channel;
+  final Programme programme;
+  const Airing(this.channel, this.programme);
+}
+
+/// The showings of one show, soonest first: when several channels show it at
+/// the same time, only the one the viewer most likely wants ([rank]: higher
+/// is better).
+List<Airing> pickAirings(Iterable<Airing> all, DateTime now, int Function(Channel) rank) {
+  final best = <int, Airing>{};
+  for (final a in all) {
+    if (!a.programme.end.isAfter(now)) continue;
+    final slot = a.programme.start.millisecondsSinceEpoch ~/ 60000;
+    final had = best[slot];
+    if (had == null || rank(a.channel) > rank(had.channel)) best[slot] = a;
+  }
+  return best.values.toList()..sort((a, b) => a.programme.start.compareTo(b.programme.start));
+}
+
+/// "Tell me when this starts."
+class Reminder {
+  final DateTime start;
+  final String channelId;
+  final String title;
+  const Reminder(this.start, this.channelId, this.title);
+
+  String get id => '${start.millisecondsSinceEpoch}:$channelId:${packTitle(title, maxBytes: 90)}';
+
+  static Reminder? parse(String id) {
+    final a = id.indexOf(':'), z = id.lastIndexOf(':');
+    if (a <= 0 || z <= a) return null;
+    final ms = int.tryParse(id.substring(0, a));
+    final title = unpackTitle(id.substring(z + 1));
+    if (ms == null || title == null) return null;
+    return Reminder(DateTime.fromMillisecondsSinceEpoch(ms), id.substring(a + 1, z), title);
+  }
+
+  /// Shown from a minute before the start until ten minutes in.
+  bool dueAt(DateTime t) => !t.isBefore(start.subtract(const Duration(minutes: 1))) && !isOverAt(t);
+  bool isOverAt(DateTime t) => t.isAfter(start.add(const Duration(minutes: 10)));
+}

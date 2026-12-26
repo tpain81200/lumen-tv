@@ -54,6 +54,9 @@ class StreamSession {
 
   bool ended = false;
 
+  /// Live TV: the oldest segment still kept (see [StreamManager.trimLive]).
+  int firstKept = 0;
+
   /// A converted movie that hasn't produced anything to play yet.
   bool starting = false;
 
@@ -114,6 +117,23 @@ class StreamManager {
   /// Movies may first have to wait for the provider to free the connection.
   final Duration vodReadyTimeout;
   final List<Duration> vodRetryDelays;
+
+  /// Live channels wait too: the provider can take a few seconds to notice
+  /// that the last channel was let go, and refuses the next one until then.
+  final List<Duration> liveRetryDelays;
+  static const defaultLiveRetryDelays = [
+    Duration(milliseconds: 500),
+    Duration(seconds: 1),
+    Duration(milliseconds: 1500),
+    Duration(seconds: 2),
+    Duration(seconds: 2),
+  ];
+  static final _tryAgain =
+      RegExp(r'(?:Server returned|HTTP error) (?:403|408|429|458|4XX|5XX|50\d)\b');
+
+  /// The viewer a refused channel is being tried again for. Cleared when they
+  /// choose something else, so that never has to wait.
+  String? _retryFor;
   final DateTime Function() now;
   StreamSession? current;
   Future<void> _lock = Future.value();
@@ -129,9 +149,15 @@ class StreamManager {
     this.readyTimeout = const Duration(seconds: 25),
     this.vodReadyTimeout = const Duration(seconds: 45),
     this.vodRetryDelays = ProviderFile.defaultRetryDelays,
+    this.liveRetryDelays = defaultLiveRetryDelays,
     this.maxAhead = 30,
+    this.rewindBytes = 450 << 20,
     DateTime Function()? clock,
   }) : now = clock ?? DateTime.now;
+
+  /// Room for pausing and rewinding live TV. The segments are in memory, so
+  /// this is what limits how far back viewers can go (with [liveSegments]).
+  final int rewindBytes;
 
   Timer? _pacer;
 
@@ -164,6 +190,7 @@ class StreamManager {
   /// [clientId] is moving on: if they alone are waiting for a movie to start,
   /// stop waiting for it, so what they do next isn't held up.
   void _giveUpStarting(String clientId) {
+    if (_retryFor == clientId) _retryFor = null;
     final s = current;
     if (s == null || !s.starting || !s.viewers.containsKey(clientId) || s.viewers.length > 1) return;
     s.file?.close(readerLeaving: s.process != null);
@@ -184,7 +211,7 @@ class StreamManager {
           if (others > 0) return WatchBusy(s.channel, others);
         }
         await _stop();
-        return _start(ch, clientId);
+        return _startPatiently(ch, clientId);
       });
   }
 
@@ -278,7 +305,8 @@ class StreamManager {
   Future<void> pace() async {
     final s = current;
     final p = s?.process;
-    if (s == null || p == null || !s.vod || s.ended) return;
+    if (s == null || p == null || s.ended) return;
+    if (!s.vod) return trimLive();
     var newest = -1;
     try {
       await for (final e in s.dir.list()) {
@@ -303,6 +331,42 @@ class StreamManager {
       p.kill(ProcessSignal.sigcont);
       s.paused = false;
     }
+  }
+
+  /// Live TV: drops the oldest segments once they take more than [rewindBytes],
+  /// always keeping enough to play from.
+  Future<void> trimLive() async {
+    final s = current;
+    if (s == null || s.vod) return;
+    final sizes = <int, int>{};
+    try {
+      await for (final e in s.dir.list()) {
+        final m = _segRe.firstMatch(e.uri.pathSegments.last);
+        if (m == null) continue;
+        final size = (await e.stat()).size;
+        if (size > 0) sizes[int.parse(m.group(1)!)] = size;
+      }
+    } catch (_) {
+      return;
+    }
+    final order = sizes.keys.toList()..sort();
+    var total = sizes.values.fold(0, (a, b) => a + b);
+    for (var i = 0; i < order.length - 8 && total > rewindBytes; i++) {
+      total -= sizes[order[i]]!;
+      s.firstKept = order[i] + 1; // out of the playlist first, then deleted
+      try {
+        await File('${s.dir.path}/seg_${'${order[i]}'.padLeft(6, '0')}.ts').delete();
+      } catch (_) {}
+    }
+  }
+
+  /// The playlist to send viewers: ffmpeg's, without segments already dropped.
+  /// The apps' player always begins at the first one listed, so it asks for
+  /// the list to start at the segment it wants ([from]).
+  String playlistFor(String sessionId, String text, {int from = 0}) {
+    final s = current;
+    if (s == null || s.id != sessionId || s.vod) return text;
+    return trimPlaylist(text, max(s.firstKept, from));
   }
 
   /// Segments a converted movie may run ahead of its viewer (6 s each).
@@ -342,6 +406,25 @@ class StreamManager {
       'viewers': s.viewers.length,
       if (s.vod) 'title': s.channel.name,
     };
+  }
+
+  Future<WatchResult> _startPatiently(Channel ch, String clientId) async {
+    _retryFor = clientId;
+    try {
+      for (var i = 0;; i++) {
+        final r = await _start(ch, clientId);
+        if (r is! WatchFailed || i >= liveRetryDelays.length || !_tryAgain.hasMatch(r.message)) {
+          return r;
+        }
+        final until = DateTime.now().add(liveRetryDelays[i]);
+        while (_retryFor == clientId && DateTime.now().isBefore(until)) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        if (_retryFor != clientId) return r;
+      }
+    } finally {
+      _retryFor = null;
+    }
   }
 
   Future<WatchResult> _start(Channel ch, String clientId) async {
@@ -396,6 +479,7 @@ class StreamManager {
   /// Kills the converter first, so a channel that is still starting gives up
   /// at once instead of holding the queue for up to [readyTimeout].
   Future<void> stopAll() {
+    _retryFor = null;
     final s = current;
     s?.file?.close(readerLeaving: s.process != null);
     if (s != null && !s.ended && !s.complete) {
@@ -424,6 +508,42 @@ class StreamManager {
   }
 }
 
+/// Segments (4 s each) a live channel's playlist holds at most: 30 minutes.
+const liveSegments = 450;
+
+final _segLineRe = RegExp(r'^seg_(\d{6})\.ts$');
+
+/// Leaves segments before [first] out of a live playlist.
+String trimPlaylist(String text, int first) {
+  if (first <= 0) return text;
+  final head = <String>[], out = <String>[], tags = <String>[];
+  int? sequence;
+  var dropped = 0;
+  for (final line in const LineSplitter().convert(text)) {
+    if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+      sequence = int.tryParse(line.substring(22));
+      continue;
+    }
+    final m = _segLineRe.firstMatch(line);
+    if (m != null) {
+      if (int.parse(m.group(1)!) < first) {
+        dropped++;
+      } else {
+        out
+          ..addAll(tags)
+          ..add(line);
+      }
+      tags.clear();
+    } else if (out.isEmpty && dropped == 0 && tags.isEmpty && !line.startsWith('#EXTINF')) {
+      head.add(line);
+    } else {
+      tags.add(line);
+    }
+  }
+  if (out.isEmpty) return text; // asked for something not made yet
+  return [...head, '#EXT-X-MEDIA-SEQUENCE:${(sequence ?? 0) + dropped}', ...out, ...tags, ''].join('\n');
+}
+
 /// ffmpeg: copy the video as-is, convert audio to AAC (browsers can't play
 /// AC-3/MP2), drop subtitles, and write a rolling HLS playlist.
 StartProcess ffmpegStarter(String ffmpeg) => (Channel ch, Directory dir) {
@@ -443,7 +563,7 @@ StartProcess ffmpegStarter(String ffmpeg) => (Channel ch, Directory dir) {
         '-sn', '-dn',
         '-f', 'hls',
         '-hls_time', '4',
-        '-hls_list_size', '8',
+        '-hls_list_size', '$liveSegments',
         '-hls_flags', 'delete_segments+omit_endlist+temp_file',
         '-hls_segment_filename', '${dir.path}/seg_%06d.ts',
         '${dir.path}/index.m3u8',
