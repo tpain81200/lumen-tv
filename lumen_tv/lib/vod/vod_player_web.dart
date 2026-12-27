@@ -8,6 +8,7 @@ import 'package:web/web.dart' as web;
 import '../playback.dart';
 import '../server_api.dart';
 import '../sources/net.dart';
+import '../web_fullscreen_web.dart';
 import 'vod_data.dart';
 import 'vod_recovery.dart';
 
@@ -36,6 +37,7 @@ class VodPlayer extends ChangeNotifier {
   final VodRepo repo;
   final web.HTMLVideoElement _el = web.HTMLVideoElement();
   _Hls? _hls;
+  late final void Function() _withdraw;
   Timer? _ping;
   Timer? _save;
   Timer? _tick;
@@ -90,6 +92,9 @@ class VodPlayer extends ChangeNotifier {
       ended = true;
       _saveNow(finished: true);
       notifyListeners();
+    });
+    _withdraw = offerFullscreenVideo(_el, (wasPaused) {
+      if (!wasPaused && !ended && request != null) _el.play().toDart.then((_) {}, onError: (_) {});
     });
     _tick = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (loading) return;
@@ -269,6 +274,7 @@ class VodPlayer extends ChangeNotifier {
     _tick?.cancel();
     _hls?.destroy();
     _hls = null;
+    _withdraw();
     _el.removeAttribute('src');
     _el.load();
     _el.remove();

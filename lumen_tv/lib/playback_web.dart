@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web/web.dart' as web;
 
 import 'live_window.dart';
+import 'web_fullscreen_web.dart';
 import 'models.dart';
 
 // hls.js is loaded by web/index.html.
@@ -219,6 +220,9 @@ class Playback extends ChangeNotifier {
               error = null;
               _retries = 0;
             }));
+    offerFullscreenVideo(_video, (_) {
+      if (current != null && !paused) resume();
+    });
     web.window.addEventListener('pagehide', ((web.Event _) => _leaveBeacon()).toJS);
   }
 
