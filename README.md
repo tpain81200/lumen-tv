@@ -1,4 +1,4 @@
-# Lumen TV
+# Lumen TV: Modern IPTV Player
 
 A TV player for IPTV services (Xtream Codes logins and M3U playlists): live
 channels with a TV guide, favourites and search, plus the provider's movies
