@@ -137,6 +137,8 @@ class LocalNow {
     );
   }
 
+  Future<Map<String, dynamic>> scoresNow() => answerScores(games);
+
   (DateTime, core.OnNowRows)? _onNow;
 
   Future<Map<String, dynamic>?> onNow() async {

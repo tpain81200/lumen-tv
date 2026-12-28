@@ -3,6 +3,39 @@ import 'package:lumen_core/now/pictures.dart' show pictureKey;
 import 'models.dart';
 import 'my_tv.dart';
 
+/// A game's score for its card.
+class GameScore {
+  /// Name, short name ("NYK") and points (empty before the game) of each team.
+  final List<(String, String, String)> sides;
+
+  /// "pre", "in" or "post".
+  final String state;
+
+  /// "3:21 · 4th", "Halftime", "Final".
+  final String detail;
+  final DateTime start;
+  const GameScore(this.sides, this.state, this.detail, this.start);
+
+  static GameScore? parse(Object? j) {
+    try {
+      final m = j as Map;
+      final sides = [
+        for (final t in m['t'] as List)
+          ('${t[0]}', '${t[1]}', (t as List).length > 2 ? '${t[2]}' : '')
+      ];
+      if (sides.length != 2) return null;
+      return GameScore(sides, '${m['s']}', '${m['d'] ?? ''}'.replaceAll(' - ', ' · '),
+          DateTime.fromMillisecondsSinceEpoch(m['at'] as int));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// In the order of the teams in the picture.
+  List<(String, String, String)> inOrder(Iterable<String> names) =>
+      names.firstOrNull == sides[1].$1 ? [sides[1], sides[0]] : sides;
+}
+
 /// One card in Home's rows of what's on: a game, film or show, on the channel
 /// that suits the viewer best.
 class OnNowCard {
@@ -11,7 +44,11 @@ class OnNowCard {
 
   /// Every channel showing it.
   final Set<String> channelIds;
-  const OnNowCard(this.name, this.airing, this.channelIds);
+
+  /// A game's, when it's known.
+  final GameScore? score;
+  const OnNowCard(this.name, this.airing, this.channelIds, [this.score]);
+  OnNowCard scored(GameScore? s) => OnNowCard(name, airing, channelIds, s);
   Channel get channel => airing.channel;
 }
 
@@ -22,6 +59,10 @@ class OnNow {
   /// The server is still finding out about films and shows.
   final bool more;
   const OnNow({this.games = const [], this.movies = const [], this.shows = const [], this.more = false});
+
+  /// The same cards with new scores.
+  OnNow scored(Map<String, GameScore> s) => OnNow(
+      games: [for (final g in games) g.scored(s[g.name])], movies: movies, shows: shows, more: more);
 
   /// [rank] is how likely the viewer wants a channel (higher is better).
   static OnNow parse(Map<String, dynamic> j, Map<String, Channel> byId, int Function(Channel) rank) {
@@ -53,7 +94,7 @@ class OnNow {
         out.add(OnNowCard('${i['n']}', best, {
           for (final l in i['l'] as List)
             for (final id in l['c'] as List) '$id'
-        }));
+        }, GameScore.parse(i['sc'])));
       }
       return out;
     }

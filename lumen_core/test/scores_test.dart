@@ -40,12 +40,12 @@ void main() {
           for (final (a, b, at, state) in boards[key] ?? const <(String, String, String, String)>[])
             {
               'date': et(at).toIso8601String(),
-              'status': {'type': {'state': state}},
+              'status': {'type': {'state': state, 'shortDetail': state == 'post' ? 'Final' : '3:21 - 4th'}},
               'competitions': [
                 {
                   'competitors': [
-                    {'team': {'displayName': b}},
-                    {'team': {'displayName': a}},
+                    {'team': {'displayName': b, 'abbreviation': 'HOM'}, 'score': '92'},
+                    {'team': {'displayName': a, 'abbreviation': 'AWY'}, 'score': '88'},
                   ]
                 }
               ],
@@ -125,6 +125,29 @@ void main() {
     status = 500;
     expect(await live(g, '2026-12-28 19:14', [game]), [nets]);
     expect(await live(g, '2026-12-28 19:40', [game]), [nets]);
+  });
+
+  test('scores: in the listing’s order, and new ones without looking for games again', () async {
+    boards['basketball/nba 20261228'] = [('Brooklyn Nets', 'New York Knicks', '2026-12-28 19:00', 'in')];
+    final g = make(), at = et('2026-12-28 21:00');
+    final on = [(c('a'), p(nets, '2026-12-28 19:00', 180, from))];
+    await g.check(on, at);
+    final s = g.now(on, at).single.score!;
+    expect(s.toJson(), {
+      't': [['Brooklyn Nets', 'AWY', '88'], ['New York Knicks', 'HOM', '92']],
+      's': 'in', 'd': '3:21 - 4th', 'at': et('2026-12-28 19:00').millisecondsSinceEpoch, //
+    });
+    boards['basketball/nba 20261228'] = [('Brooklyn Nets', 'New York Knicks', '2026-12-28 19:00', 'post')];
+    expect((await g.scoresNow(at.add(const Duration(seconds: 10))))[nets]!.state, 'in'); // too soon to ask
+    expect((await g.scoresNow(at.add(const Duration(seconds: 30))))[nets]!.detail, 'Final');
+    // Before the game there's none; nor when nobody knows.
+    boards['basketball/nba 20261228'] = [('Brooklyn Nets', 'New York Knicks', '2026-12-28 21:15', 'pre')];
+    final early = [(c('a'), p(nets, '2026-12-28 21:00', 180, from))], h = make();
+    await h.check(early, at);
+    expect(h.now(early, at).single.score!.toJson()['t'], [['Brooklyn Nets', 'AWY'], ['New York Knicks', 'HOM']]);
+    final alone = LiveGames(Teams());
+    expect(alone.now(early, at).single.score, isNull);
+    expect(await alone.scoresNow(at), isEmpty);
   });
 
   test('from the guide alone: replays the next morning', () {

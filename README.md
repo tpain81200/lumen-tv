@@ -40,13 +40,14 @@ You bring your own IPTV service: an Xtream Codes login or an M3U playlist.
 ### Made for sports
 
 - **Live games** is a row on Home with the games being played now, the biggest
-  first. Each card shows both teams' logos and colours.
+  first. Each card shows both teams' logos and colours, the score, and the
+  period and time left, updated about every 30 seconds.
 - **Replays are left out.** Sports channels repeat games day and night, and the
   guide lists a replay just like the real thing. Lumen checks ESPN's
   scoreboards to see which games are really being played.
 - Covers the NFL, NBA, WNBA, MLB, NHL, college football and basketball, and
   the big football (soccer) leagues. UFC, golf, racing and tennis are there too,
-  going by the guide.
+  going by the guide and without scores.
 
 ### How it compares
 
@@ -56,7 +57,7 @@ You bring your own IPTV service: an Xtream Codes login or an M3U playlist.
 | A card or row is | A channel | A show, on the best channel for you |
 | Live TV looks like | Channel logos and text | Pictures of what's on |
 | The same show on five channels | Five entries | One |
-| Finding a game | Look through the sports channels | The Live games row, without replays |
+| Finding a game | Look through the sports channels | The Live games row, with scores and without replays |
 
 The channel list and the full guide grid are still there when you want them.
 

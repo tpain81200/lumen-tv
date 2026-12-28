@@ -1008,6 +1008,31 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Replaceable for tests.
+  late Future<Map<String, dynamic>?> Function() askScores = () async {
+    if (direct) return local.scoresNow();
+    final r = await http
+        .get(ServerApi.url('/api/scores'), headers: ServerApi.headers)
+        .timeout(const Duration(seconds: 15));
+    return r.statusCode == 200 ? jsonDecode(r.body) as Map<String, dynamic> : null;
+  };
+
+  /// The latest scores of the games [onNow] gave, by name. Null: not known.
+  Future<Map<String, GameScore>?> scoresNow() async {
+    if (source is! ServerSource && !direct) return null;
+    try {
+      final j = (await askScores())?['scores'] as Map?;
+      return j == null
+          ? null
+          : {
+              for (final e in j.entries)
+                if (GameScore.parse(e.value) case final s?) '${e.key}': s
+            };
+    } catch (_) {
+      return null; // an older server, or no connection
+    }
+  }
+
   /// Pictures for what's on.
   late final PictureStore pictures = PictureStore()
     ..ask = (b) => direct ? local.pictures(b) : PictureStore.post(b);

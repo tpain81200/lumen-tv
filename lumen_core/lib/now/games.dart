@@ -9,7 +9,10 @@ class LiveGame {
   final String name;
   final double rank;
   final Map<Programme, List<Channel>> listings = Map.identity();
-  LiveGame(this.name, this.rank);
+
+  /// Null when it isn't known.
+  final Score? score;
+  LiveGame(this.name, this.rank, [this.score]);
 }
 
 /// What a sport's real broadcasts look like. Sports channels fill most of the
@@ -286,6 +289,31 @@ class LiveGames {
     return (known, null);
   }
 
+  /// The games [now] found last, by name: the leagues each can be in, its
+  /// teams and when its listing started.
+  Map<String, (List<String>, String, String, DateTime)> _following = {};
+
+  Score? _scoreOf(String name, DateTime at) {
+    final f = _following[name];
+    if (f == null) return null;
+    for (final id in f.$1) {
+      for (final g in scores?.find(id, f.$2, f.$3, at, easternTime(at)) ?? const <Score>[]) {
+        if (g.isOn(f.$4)) return g.from(f.$2);
+      }
+    }
+    return null;
+  }
+
+  /// The latest scores of the games [now] found last, by name.
+  Future<Map<String, Score>> scoresNow(DateTime at) async {
+    final leagues = {for (final f in _following.values) ...f.$1};
+    if (leagues.isNotEmpty) await scores?.refresh(leagues, at, easternTime(at));
+    return {
+      for (final name in _following.keys)
+        if (_scoreOf(name, at) case final s?) name: s
+    };
+  }
+
   /// The games on [now], most popular first.
   List<LiveGame> now(Iterable<(Channel, Programme)> on, [DateTime? at]) {
     final time = at ?? DateTime.now();
@@ -293,10 +321,20 @@ class LiveGames {
     final names = <String, (String, double)>{};
     final read = <String, ((String, String, double)?, bool)>{};
     final sure = <String>{};
+    final following = <String, (List<String>, String, String, DateTime)>{};
     for (final (c, p) in on) {
       final (g, played) = read.putIfAbsent(_same(p), () {
-        final (known, game) = _checked(p, time);
-        return known ? (game, game != null) : (gameOf(p), false);
+        final (known, checked) = _checked(p, time);
+        final game = known ? checked : gameOf(p);
+        if (game != null && !following.containsKey(game.$2)) {
+          if (_teamsOf(p) case final m?) {
+            following[game.$2] = (
+              _leaguesOf(m, '${p.title} ${p.description}', time), //
+              m.$2.name, m.$3.name, p.start
+            );
+          }
+        }
+        return (game, known && game != null);
       });
       if (g == null) continue;
       if (played) sure.add(_same(p));
@@ -304,6 +342,7 @@ class LiveGames {
       (found[g.$1] ??= []).add((c, p));
       names[g.$1] ??= (g.$2, g.$3);
     }
+    _following = following;
     final out = <LiveGame>[];
     found.forEach((key, l) {
       l.removeWhere((x) =>
@@ -312,7 +351,7 @@ class LiveGames {
       if (l.isEmpty) return;
       // On many stations: a national broadcast.
       final (name, rank) = names[key]!;
-      final g = LiveGame(name, rank + 2 * math.log(l.length));
+      final g = LiveGame(name, rank + 2 * math.log(l.length), _scoreOf(name, time));
       final same = <String, Programme>{};
       for (final (c, p) in l) {
         final one = same.putIfAbsent(_same(p), () => p);

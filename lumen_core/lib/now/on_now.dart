@@ -2,12 +2,16 @@ import '../models.dart';
 import '../vod.dart';
 import 'games.dart';
 import 'pictures.dart' show namesOf, pictureKey;
+import 'scores.dart';
 
 /// Something on now, and the listings (one or more channels each) showing it.
 class OnNowItem {
   final String name;
   final Map<Programme, List<Channel>> listings;
-  OnNowItem(this.name, this.listings);
+
+  /// Of a game, when it's known.
+  final Score? score;
+  OnNowItem(this.name, this.listings, [this.score]);
 }
 
 class OnNowRows {
@@ -40,7 +44,7 @@ class OnNow {
   }
 
   OnNowRows pick(List<(Channel, Programme)> on, LiveGames games, VodLibrary? lib, [DateTime? at]) {
-    final live = [for (final g in games.now(on, at).take(_most)) OnNowItem(g.name, g.listings)];
+    final live = [for (final g in games.now(on, at).take(_most)) OnNowItem(g.name, g.listings, g.score)];
     if (lib == null) return OnNowRows(live, const [], const []);
     // Popularity comes later than the titles, and changes daily.
     if (_for != (lib, lib.scoresVersion)) {

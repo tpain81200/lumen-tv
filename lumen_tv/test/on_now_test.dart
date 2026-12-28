@@ -34,6 +34,25 @@ void main() {
     expect(r.games.single.channel.id, '1');
   });
 
+  test('scores of games', () {
+    Map<String, dynamic> sc(String x, String d) => {
+          't': [['Miami Heat', 'MIA', x], ['Boston Celtics', 'BOS', '90']], 's': 'in', 'd': d, 'at': 0, //
+        };
+    final o = OnNow.parse({
+      'games': [
+        {'n': 'Heat at Celtics', 'sc': sc('88', '3:21 - 4th'), 'l': [{'t': 'NBA', 'd': '', 's': 0, 'e': 9, 'c': ['1']}]},
+      ]
+    }, {'1': const Channel(id: '1', number: 1, name: 'a', url: '', categoryId: 'a')}, (_) => 0);
+    final s = o.games.single.score!;
+    expect(s.detail, '3:21 · 4th');
+    expect(s.inOrder(['Boston Celtics', 'Miami Heat']).map((t) => t.$2), ['BOS', 'MIA']);
+    expect(s.inOrder(const []).map((t) => t.$3), ['88', '90']);
+    final later = o.scored({'Heat at Celtics': GameScore.parse(sc('91', 'Halftime'))!});
+    expect(later.games.single.score!.sides.first.$3, '91');
+    expect(o.scored(const {}).games.single.score, isNull); // rather than an old one
+    expect(GameScore.parse({'t': 1}), isNull);
+  });
+
   test('each show once on Home, whichever channel it is on', () {
     Channel c(String id) => Channel(id: id, number: 1, name: id, url: '', categoryId: 'a');
     Programme p(String t, [String d = '']) =>

@@ -7,21 +7,53 @@ import 'package:http/http.dart' as http;
 import '../log.dart';
 import '../sources/net.dart' show userAgent;
 
+/// One team in a [Score].
+class Side {
+  /// The full name, as in team_list.dart.
+  final String name;
+
+  /// "NYK"
+  final String short;
+  final String points;
+  const Side(this.name, this.short, this.points);
+}
+
 /// A game on ESPN's scoreboard.
 class Score {
-  /// Full team names, as in team_list.dart.
-  final Set<String> teams;
+  final Side a, b;
   final DateTime start;
 
   /// "pre", "in" (also at half-time or in a delay) or "post".
   final String state;
-  const Score(this.teams, this.start, this.state);
 
-  /// Whether a listing from [from] shows this game as it's played at [now],
-  /// not another game of the same teams.
-  bool shownLive(DateTime from, DateTime now) =>
+  /// Where the game is: "3:21 - 4th", "Halftime", "Final".
+  final String detail;
+  const Score(this.a, this.b, this.start, this.state, [this.detail = '']);
+
+  bool isOf(String x, String y) => a.name == x && b.name == y || a.name == y && b.name == x;
+
+  /// With [first]'s team first.
+  Score from(String first) => b.name == first ? Score(b, a, start, state, detail) : this;
+
+  /// For the app: {t: [[name, short, points], …], s: state, d: detail, at: start}.
+  Map<String, dynamic> toJson() => {
+        't': [
+          for (final x in [a, b]) [x.name, x.short, if (state != 'pre') x.points]
+        ],
+        's': state,
+        if (state != 'pre') 'd': detail,
+        'at': start.millisecondsSinceEpoch,
+      };
+
+  /// Whether a listing from [from] is of this game, not another one of the
+  /// same teams.
+  bool isOn(DateTime from) =>
       from.isAfter(start.subtract(const Duration(minutes: 90))) &&
-      from.isBefore(start.add(const Duration(minutes: 75))) &&
+      from.isBefore(start.add(const Duration(minutes: 75)));
+
+  /// Whether a listing from [from] shows this game as it's played at [now].
+  bool shownLive(DateTime from, DateTime now) =>
+      isOn(from) &&
       (state == 'in' ||
           state == 'pre' && start.difference(now) <= const Duration(minutes: 30));
 }
@@ -35,7 +67,7 @@ class Scores {
   final Uri base;
   Scores({Uri? base}) : base = base ?? espn;
 
-  static const _fresh = Duration(seconds: 55), _usable = Duration(minutes: 10);
+  static const _fresh = Duration(seconds: 25), _usable = Duration(minutes: 10);
 
   final Map<String, (DateTime, List<Score>)> _boards = {};
   final Map<String, DateTime> _tried = {};
@@ -111,12 +143,15 @@ class Scores {
     for (final e in (j as Map)['events'] as List) {
       try {
         for (final c in e['competitions'] as List) {
-          final teams = {
-            for (final t in c['competitors'] as List) '${t['team']['displayName']}'
-          };
-          if (teams.length != 2) continue;
-          out.add(Score(teams, DateTime.parse('${c['date'] ?? e['date']}'),
-              '${(c['status'] ?? e['status'])['type']['state']}'));
+          final sides = [
+            for (final t in c['competitors'] as List)
+              Side('${t['team']['displayName']}', '${t['team']['abbreviation'] ?? ''}',
+                  '${t['score'] ?? ''}')
+          ];
+          if (sides.length != 2) continue;
+          final type = (c['status'] ?? e['status'])['type'];
+          out.add(Score(sides[0], sides[1], DateTime.parse('${c['date'] ?? e['date']}'),
+              '${type['state']}', '${type['shortDetail'] ?? ''}'));
         }
       } catch (_) {} // one odd entry
     }
@@ -131,7 +166,7 @@ class Scores {
       final got = _boards['${boardOf(league)} $day'];
       if (got == null || now.difference(got.$1) > _usable) return null;
       for (final s in got.$2) {
-        if (s.teams.contains(a) && s.teams.contains(b)) out.add(s);
+        if (s.isOf(a, b)) out.add(s);
       }
     }
     return out;

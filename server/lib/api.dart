@@ -217,6 +217,8 @@ class Api {
         return _guide(r);
       case ('GET', 'now'):
         return _now();
+      case ('GET', 'scores'):
+        return _json(await answerScores(catalog.games));
       case ('POST', 'pictures'):
         return _pictures(r);
       case ('GET', 'search'):

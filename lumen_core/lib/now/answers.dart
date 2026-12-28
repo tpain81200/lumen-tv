@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../models.dart';
 import '../vod.dart';
+import 'games.dart';
 import 'on_now.dart';
 import 'pictures.dart';
 import 'teams.dart';
@@ -67,13 +68,14 @@ Map<String, dynamic> _picture(ShowPicture p, String Function(String) url) {
 }
 
 /// Home's rows of what's on, most popular first:
-/// {games|movies|shows: [{n: name, l: [{t, d, s, e, c: [channelId, …]}]}],
+/// {games|movies|shows: [{n: name, sc: score (a game's, see Score), l: [{t, d, s, e, c: [channelId, …]}]}],
 /// more: 1 while they aren't all known yet}.
 Map<String, dynamic> answerOnNow(OnNowRows rows, {required bool more}) {
   List<Object> list(List<OnNowItem> l) => [
         for (final i in l)
           {
             'n': i.name,
+            if (i.score != null) 'sc': i.score!.toJson(),
             'l': [
               for (final e in i.listings.entries)
                 {
@@ -93,3 +95,10 @@ Map<String, dynamic> answerOnNow(OnNowRows rows, {required bool more}) {
     if (more) 'more': 1,
   };
 }
+
+/// Just the scores of the games in the last [answerOnNow]: {scores: {name: score}}.
+Future<Map<String, dynamic>> answerScores(LiveGames games) async => {
+      'scores': {
+        for (final e in (await games.scoresNow(DateTime.now())).entries) e.key: e.value.toJson()
+      }
+    };

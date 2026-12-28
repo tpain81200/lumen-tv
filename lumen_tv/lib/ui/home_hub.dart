@@ -79,6 +79,19 @@ class _HomeHubState extends State<HomeHub> {
     if (r?.more ?? false) _onAt = DateTime.now().subtract(const Duration(minutes: 4, seconds: 40));
   }
 
+  bool _scoring = false;
+
+  /// New scores on the same cards, which stay where they are.
+  Future<void> _loadScores() async {
+    if (_scoring || !_active || !(_on?.games.any((g) => g.airing.programme.isLiveAt(_now)) ?? false)) {
+      return;
+    }
+    _scoring = true;
+    final s = await AppScope.read(context).scoresNow();
+    _scoring = false;
+    if (mounted && s != null && _on != null) setState(() => _on = _on!.scored(s));
+  }
+
   void _freshenOnNow() {
     final at = _onAt;
     if (!_active || (at != null && DateTime.now().difference(at).inMinutes < 5)) return;
@@ -93,6 +106,7 @@ class _HomeHubState extends State<HomeHub> {
       if (!mounted) return;
       setState(() => _now = DateTime.now());
       _freshenOnNow();
+      unawaited(_loadScores());
     });
   }
 
@@ -733,6 +747,7 @@ class _ChannelRowState extends State<_ChannelRow> {
                   sub: p == null ? 'No programme info' : ch.name,
                   channel: ch,
                   programme: p,
+                  score: card?.score,
                   progress: p?.progressAt(widget.now),
                   playing: playing,
                   onSelect: () => widget.onSelect(ch),
