@@ -39,8 +39,8 @@ class OnNow {
     return out;
   }
 
-  OnNowRows pick(List<(Channel, Programme)> on, LiveGames games, VodLibrary? lib) {
-    final live = [for (final g in games.now(on).take(_most)) OnNowItem(g.name, g.listings)];
+  OnNowRows pick(List<(Channel, Programme)> on, LiveGames games, VodLibrary? lib, [DateTime? at]) {
+    final live = [for (final g in games.now(on, at).take(_most)) OnNowItem(g.name, g.listings)];
     if (lib == null) return OnNowRows(live, const [], const []);
     // Popularity comes later than the titles, and changes daily.
     if (_for != (lib, lib.scoresVersion)) {

@@ -20,9 +20,9 @@ extension PictureRoutes on Api {
   }
 
   /// See [answerOnNow].
-  Response _now() {
+  Future<Response> _now() async {
     final vod = _titles();
-    return _json(answerOnNow(catalog.onNow(vod?.library),
+    return _json(answerOnNow(await catalog.onNow(vod?.library),
         more: (vod?.loading ?? false) || catalog.guideLoading));
   }
 

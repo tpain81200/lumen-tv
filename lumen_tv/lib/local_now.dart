@@ -6,6 +6,7 @@ import 'package:lumen_core/now/answers.dart';
 import 'package:lumen_core/now/games.dart';
 import 'package:lumen_core/now/on_now.dart' as core;
 import 'package:lumen_core/now/pictures.dart';
+import 'package:lumen_core/now/scores.dart';
 import 'package:lumen_core/now/teams.dart';
 import 'package:lumen_core/now/tmdb.dart';
 import 'package:lumen_core/vod.dart';
@@ -28,7 +29,10 @@ class LocalNow {
   static const _picturesKey = 'directPictures';
 
   final Teams _teams = Teams();
-  late final LiveGames games = LiveGames(_teams);
+
+  /// Replaceable for tests.
+  Scores scores = Scores();
+  late final LiveGames games = LiveGames(_teams, scores: scores);
   final core.OnNow _picker = core.OnNow();
 
   /// The viewer's own TMDB key ('' = none), kept on this device.
@@ -146,7 +150,8 @@ class LocalNow {
           if (c.epgId != null)
             if (app.nowOn(c, now) case final p?) (c, p),
       ];
-      had = _onNow = (now, _picker.pick(on, games, repo?.loaded));
+      await games.check(on, now);
+      had = _onNow = (now, _picker.pick(on, games, repo?.loaded, now));
     }
     return answerOnNow(had.$2, more: busy);
   }

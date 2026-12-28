@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumen_core/now/scores.dart';
 import 'package:lumen_core/now/tmdb.dart';
 import 'package:lumen_tv/app_state.dart';
 import 'package:lumen_tv/models.dart';
@@ -65,6 +66,22 @@ void main() {
               ? [{'title': 'Holiday Inn', 'backdrop_path': '/h.jpg'}]
               : p.endsWith('movie/popular') ? [film] : [],
         };
+      } else if (p.startsWith('/espn/')) {
+        body = {
+          'events': [
+              {
+                'date': start.toUtc().toIso8601String(),
+                'status': {'type': {'state': 'in'}},
+                'competitions': [
+                  {
+                    'competitors': [
+                      for (final t in ['Chicago Bears', 'Green Bay Packers']) {'team': {'displayName': t}}
+                    ]
+                  }
+                ],
+              }
+          ]
+        };
       } else if (p == '/api/now') {
         body = {'games': [], 'movies': [], 'shows': []};
       } else if (p == '/api/pictures') {
@@ -93,6 +110,7 @@ void main() {
     final app = AppState();
     await app.init();
     final url = 'http://127.0.0.1:${web.port}';
+    app.local.scores = Scores(base: Uri.parse('$url/espn/'));
     app.local.makeTmdb = (k) => Tmdb(k, base: Uri.parse('$url/3/'));
     expect(await app.signInDirect(url, 'u', 'p'), isNull);
     final byName = {for (final c in app.library!.channels) c.name: c};
@@ -111,7 +129,13 @@ void main() {
     expect(artOf('Ch a')!.teams.first.logo, startsWith('https://a.espncdn.com/'));
     expect(artOf('Ch b')!.picture, 'http://x/s.jpg');
     expect(artOf('Ch c'), isNull);
-    expect((await app.onNow())!.movies, isEmpty); // nobody says what's popular
+    final first = (await app.onNow())!;
+    expect(first.movies, isEmpty); // nobody says what's popular
+    final m = start.toUtc().month;
+    if (m >= 8 || m <= 2) {
+      expect(first.games.map((g) => g.name), ['Green Bay Packers at Chicago Bears']);
+      expect(asked.where((a) => a.startsWith('/espn/')).toSet(), {'/espn/football/nfl/scoreboard'});
+    }
     expect(asked.where((a) => a.startsWith('/3/')), isEmpty);
 
     // A wrong key isn't kept; a good one is.

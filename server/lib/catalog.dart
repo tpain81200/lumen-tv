@@ -8,6 +8,7 @@ import 'package:lumen_core/models.dart';
 import 'package:lumen_core/now/games.dart';
 import 'package:lumen_core/now/guide.dart';
 import 'package:lumen_core/now/on_now.dart';
+import 'package:lumen_core/now/scores.dart';
 import 'package:lumen_core/now/teams.dart';
 import 'package:lumen_core/vod.dart';
 import 'package:lumen_core/search.dart';
@@ -199,26 +200,35 @@ class Catalog {
   }
 
   static final teams = Teams();
-  final LiveGames games = LiveGames(teams);
+  final LiveGames games = LiveGames(teams, scores: Scores());
   final OnNow _picker = OnNow();
   (DateTime, bool, OnNowRows)? _onNow;
+  Future<void>? _checking;
 
   /// Games, films and shows on now, most popular first (worked out once a
   /// minute). [vod] tells how popular films and shows are.
-  OnNowRows onNow(VodLibrary? vod) {
-    final now = DateTime.now();
-    final had = _onNow;
-    if (had != null && had.$2 == (vod != null) && now.difference(had.$1).inSeconds < 60) {
-      return had.$3;
+  Future<OnNowRows> onNow(VodLibrary? vod) async {
+    OnNowRows? kept() {
+      final had = _onNow;
+      return had != null && had.$2 == (vod != null) && DateTime.now().difference(had.$1).inSeconds < 60
+          ? had.$3
+          : null;
     }
-    final on = [
-      for (final c in library?.channels ?? const <Channel>[])
-        if (c.epgId != null)
-          if (_guide[c.epgId!.toLowerCase()]?.where((p) => p.isLiveAt(now)).firstOrNull
-              case final p?)
-            (c, p),
-    ];
-    final rows = _picker.pick(on, games, vod);
+
+    if (kept() case final rows?) return rows;
+    List<(Channel, Programme)> on(DateTime now) => [
+          for (final c in library?.channels ?? const <Channel>[])
+            if (c.epgId != null)
+              if (_guide[c.epgId!.toLowerCase()]?.where((p) => p.isLiveAt(now)).firstOrNull
+                  case final p?)
+                (c, p),
+        ];
+    final asked = DateTime.now();
+    await (_checking ??= games.check(on(asked), asked).whenComplete(() => _checking = null));
+    // Someone else's question may have been answered meanwhile.
+    if (kept() case final rows?) return rows;
+    final now = DateTime.now();
+    final rows = _picker.pick(on(now), games, vod, now);
     _onNow = (now, vod != null, rows);
     return rows;
   }
