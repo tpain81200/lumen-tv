@@ -18,6 +18,19 @@ You can also use the Android and Linux apps without a server, signed straight
 in to one Xtream Codes provider (pick "Xtream login" instead of "Lumen TV
 server" on the sign-in screen). Shared favourites, several services and the website need the server.
 
+## Screenshots
+
+![Home: what's on now, favourite and suggested channels](docs/screenshots/home.jpg)
+
+| | |
+| --- | --- |
+| ![TV guide with the channel playing in the corner](docs/screenshots/guide.jpg)<br>Guide | ![Full-screen player with pause, rewind and Go live](docs/screenshots/player.jpg)<br>Live TV |
+| ![Movies, with a large preview of the selected one](docs/screenshots/movies.jpg)<br>Movies | ![A show's page: the channels showing it and its seasons](docs/screenshots/series.jpg)<br>A show's page |
+| ![My Shows: followed shows on now and coming up](docs/screenshots/my-shows.jpg)<br>My Shows | ![Home, Live and Movies on a phone](docs/screenshots/phone.png)<br>On a phone |
+
+The channels, shows and artwork in these pictures are made up. Lumen TV comes
+with no channels or content: you add your own service.
+
 ## Features
 
 - Guide grid, channel list with groups, and search across channels and shows.
