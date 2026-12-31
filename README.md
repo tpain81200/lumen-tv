@@ -10,7 +10,7 @@ the way a modern live TV streaming service does.
 
 You bring your own IPTV service: an Xtream Codes login or an M3U playlist.
 
-![Home: what's on now, favourite and suggested channels](docs/screenshots/home.jpg)
+![Home: the games being played now, with both teams' logos, live scores and the time left](docs/screenshots/home.jpg)
 
 ## What makes it different
 
@@ -36,6 +36,8 @@ You bring your own IPTV service: an Xtream Codes login or an M3U playlist.
 - TMDB also tells Lumen what people really watch, so "Popular" means popular,
   not just the newest thing your provider added. The rows of popular films and
   shows on now need this key and an Xtream service with movies and series.
+
+![The Live tab: every channel shows a picture of what's on, both teams for a game or a still from the film](docs/screenshots/live.jpg)
 
 ### Made for sports
 
@@ -73,8 +75,28 @@ better fit.
 | ![Movies, with a large preview of the selected one](docs/screenshots/movies.jpg)<br>Movies | ![A show's page: the channels showing it and its seasons](docs/screenshots/series.jpg)<br>A show's page |
 | ![My Shows: followed shows on now and coming up](docs/screenshots/my-shows.jpg)<br>My Shows | ![Home, Live and Movies on a phone](docs/screenshots/phone.png)<br>On a phone |
 
-The channels, shows and artwork in these pictures are made up. Lumen TV comes
-with no channels or content: you add your own service.
+**About these pictures:** the games and scores were real, taken on 31 December
+2026. Most channel names are real too, but the listings are examples, not always
+what those channels were showing. Lumen TV comes with no channels or content, and
+isn't connected to any channel, league or team shown: names and logos belong to
+their owners. You add your own service.
+
+<details>
+<summary>Picture credits</summary>
+
+Stills are cropped, with titles added to the posters.
+
+- *Big Buck Bunny*, *Sintel* and *Tears of Steel*: © Blender Foundation,
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+- *Spring*: © Blender Foundation, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- *Elephants Dream*: © Blender Foundation / Netherlands Media Art Institute,
+  [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/)
+- *Charade*, *His Girl Friday*, *Night of the Living Dead* and *A Trip to the
+  Moon*: public domain in the United States, via Wikimedia Commons
+- The other films and shows, and their artwork, are made up, as are the channels
+  on the show's page and in My Shows.
+
+</details>
 
 ## How it works
 
